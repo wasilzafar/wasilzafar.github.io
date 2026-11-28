@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Manage buckets, namespaces and storage policy while keeping bulk content and runtime mutation in their proper workflows." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, Cloudflare, R2, KV, CORS, lifecycle" />
+    <meta property="og:title" content="R2 and KV: Provision Storage Without Turning State into a Data Store" />
+    <meta property="og:description" content="Manage buckets, namespaces and storage policy while keeping bulk content and runtime mutation in their proper workflows" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/cloudflare-r2-kv-resource-data-boundaries.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/cloudflare-r2-kv-resource-data-boundaries-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/cloudflare-r2-kv-resource-data-boundaries-tw.jpg" />
+
+    <title>R2 and KV: Provision Storage Without Turning State into a Data Store - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/cloudflare-r2-kv-resource-data-boundaries.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">R2 and KV: Provision Storage Without Turning State into a Data Store</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>31 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Manage buckets, namespaces and storage policy while keeping bulk content and runtime mutation in their proper workflows</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#choose-object-and-key-value-storage-by-the-application-contract" onclick="closeNav()">Choose Object and Key-Value Storage by the Application Contract</a></li><li><a href="#provision-buckets-namespaces-and-bindings-separately" onclick="closeNav()">Provision Buckets, Namespaces and Bindings Separately</a></li><li><a href="#verify-cors-lifecycle-custom-domains-and-jurisdiction" onclick="closeNav()">Verify CORS, Lifecycle, Custom Domains and Jurisdiction</a></li><li><a href="#keep-bulk-content-uploads-and-runtime-data-outside-ordinary-state" onclick="closeNav()">Keep Bulk Content Uploads and Runtime Data Outside Ordinary State</a></li><li><a href="#prove-access-and-cleanup-without-destroying-shared-data" onclick="closeNav()">Prove Access and Cleanup Without Destroying Shared Data</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="choose-object-and-key-value-storage-by-the-application-contract">Choose Object and Key-Value Storage by the Application Contract</h2>
+<p><strong>The product names suggest a storage decision; the application contract makes it.</strong> A bucket and a namespace both accept writes and return reads, so either can be made to work for a small demo. They diverge on the questions that decide production behaviour: whether a read sees the last write, how large a single value may be, whether the client can enumerate keys, and whether data expires on a clock.</p>
+<p><strong>R2 is object storage with whole-object semantics.</strong> Each object is a byte sequence addressed by a key, and the API is S3-compatible: put, get, range read, copy, and list by prefix. Reads, writes, deletes and listings are strongly consistent globally, so a Worker that writes an object and immediately reads it sees its own write.</p>
+<p><strong>KV is a globally cached map, optimized for reads.</strong> Writes land in central stores and then propagate to caches; a change is usually visible immediately where it was made, but other locations may serve the old value for 60 seconds or more. Negative lookups are cached too, so a newly created key can appear missing for the same window.</p>
+<p><strong>The consistency question is a product requirement, not a tuning knob.</strong> If a workflow does write-then-read, or two clients must agree on a value, KV is the wrong primitive by design. R2 supplies that guarantee, and a Durable Object supplies it with atomic operations, which is the right answer for counters and coordination.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-scale-balanced me-2"></i>Consistency is a product decision</h4>
+<p>A write-then-read workflow or two clients agreeing on a value excludes KV by design, not by tuning. R2 gives strong whole-object consistency; a Durable Object adds atomic coordination. Choose the primitive from the guarantee the application needs.</p>
+</div>
+<p><strong>A concrete test separates the two behaviours.</strong> A Worker that accepts an upload, writes a status object, and redirects to a results page needs the next request to see that object; R2 passes and KV may not. A Worker that reads a feature flag on every request and tolerates a minute of staleness is the inverse case, where KV's cache is an advantage.</p>
+<p><strong>Size ceilings decide the shape of the payload.</strong> R2 holds objects up to 5 TiB, with a single-request ceiling just under 5 GiB and multipart above that; KV holds values up to 25 MiB, with 512-byte keys and 1 KiB of metadata. A payload measured in gigabytes is an object; a payload measured in kilobytes is a candidate for KV.</p>
+<p><strong>Enumeration is a first-class difference.</strong> R2 lists by prefix and delimiter, which supports a directory-like browse, a release manifest, or a cleanup job that walks one prefix. KV lists keys with a prefix and cursor, but it is not a query engine and has no delimiters; if the application needs to discover structure, that structure belongs in the key name or in a database.</p>
+<p><strong>Pagination is part of the contract too.</strong> Both services return keys in pages, so an inventory or cleanup job must loop until the cursor is exhausted instead of assuming one response is complete. A job that stops after the first page leaves objects behind and still reports success.</p>
+<p><strong>Cost follows the access pattern, not the brand.</strong> R2 bills storage and operations but not egress, which rewards large downloads; KV bills reads and writes and stores little, which rewards fan-out reads. Model the monthly operations before choosing, not after the first invoice.</p>
+<p><strong>Expiry means different things in each service.</strong> KV applies a per-key TTL at write time, with a minimum of 60 seconds, and the key disappears when it elapses. R2 has no per-object TTL; lifecycle rules delete by prefix and age or date, and evaluation is asynchronous, typically within 24 hours.</p>
+<p><strong>Write rate is the quiet constraint.</strong> KV allows one write per second to the same key, and R2 allows one concurrent write per second to the same object name; both return errors rather than queueing when exceeded. A hit counter, a leaderboard, or a lock is neither product's job, no matter how small the value is.</p>
+<p><strong>The state boundary is identical for both.</strong> Terraform provisions the container and its policy: the bucket, the namespace, CORS, lifecycle, a custom domain, and the binding name. It does not own the objects or the key-value pairs, and putting them in state turns a content pipeline into an infrastructure plan.</p>
+<p>Figure 1 turns the contract into a short decision path, with the "neither" branch kept visible.</p>
+<div class="mermaid-container"><div class="mermaid-label">Choose Object and Key-Value Storage by the Application Contract</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["Access pattern"] --> B{"Must a read see<br/>the previous write?"}
+    B -->|"yes"| C["Durable Object or D1<br/>atomic state"]
+    B -->|"no"| D{"Whole object, range read<br/>or prefix listing?"}
+    D -->|"yes"| E["R2 bucket<br/>strong and global"]
+    D -->|"no"| F{"Small value with<br/>a useful expiry?"}
+    F -->|"yes"| G["KV namespace<br/>eventual and cached"]
+    F -->|"no"| H["Reassess the contract<br/>before provisioning"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,B,D,F primary;
+    class E secondary;
+    class G ok;
+    class C warn;
+    class H danger;
+</pre></div>
+<p><strong>The branch that exits to a Durable Object is not a failure.</strong> It is the correct answer when the contract requires atomicity or a per-key write rate above one per second. Choosing it early avoids building a cache-shaped workaround around a database-shaped problem.</p>
+<p>Figure 2 shows the boundary the rest of the article depends on: a control plane that records names and policy, and a data plane that holds bytes the state file should never see.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 430" width="100%" role="img" aria-labelledby="cf09-boundary-title cf09-boundary-desc" id="svg-cf09-boundary">
+  <title id="cf09-boundary-title">Terraform owns the container and its policy, not the objects or key-value pairs</title>
+  <desc>Terraform configuration and state record bucket names, namespace identifiers, CORS, lifecycle and binding names. The R2 bucket holds objects and the KV namespace holds keys and values. A Worker reads and writes that data at request time through bindings, and the data never crosses back into state.</desc>
+  <rect x="0" y="0" width="760" height="430" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-cf09-boundary text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-cf09-boundary .cap {font-size:15px;font-weight:700}
+#svg-cf09-boundary .hdr {font-size:13px;font-weight:700;fill:#ffffff}
+#svg-cf09-boundary .tf {fill:#132440;fill-opacity:0.10;stroke:#132440}
+#svg-cf09-boundary .r2 {fill:#16476A;fill-opacity:0.12;stroke:#16476A}
+#svg-cf09-boundary .kv {fill:#3B9797;fill-opacity:0.14;stroke:#3B9797}
+#svg-cf09-boundary .run {fill:#c4873b;fill-opacity:0.14;stroke:#c4873b}
+#svg-cf09-boundary .arrow {fill:none;stroke:#132440;stroke-width:1.4}
+#svg-cf09-boundary .bad {fill:none;stroke:#BF092F;stroke-width:1.6;stroke-dasharray:6 4}
+#svg-cf09-boundary .b {font-weight:600}
+  </style>
+  <defs>
+    <marker id="cf09-bd-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="28">One boundary, two planes</text>
+
+  <rect x="20" y="44" width="720" height="30" rx="6" fill="#132440"/>
+  <text class="hdr" x="34" y="64">Terraform control plane: names and policy</text>
+  <rect class="tf" x="20" y="74" width="720" height="86" rx="8"/>
+  <text x="34" y="96">bucket name and jurisdiction, namespace title and ID, CORS and lifecycle</text>
+  <text x="34" y="116">custom domain, binding names, and the account boundary</text>
+  <text x="34" y="140" fill="#BF092F" font-weight="600">No object bytes and no key-value pairs: state records identity, not content.</text>
+
+  <path class="bad" d="M20 178 L740 178"/>
+  <text x="380" y="170" text-anchor="middle" fill="#BF092F" font-weight="600">state boundary: content never crosses upward</text>
+
+  <rect x="20" y="196" width="350" height="30" rx="6" fill="#16476A"/>
+  <text class="hdr" x="34" y="216">R2 bucket</text>
+  <rect class="r2" x="20" y="226" width="350" height="96" rx="8"/>
+  <text class="b" x="34" y="248">Objects and metadata</text>
+  <text x="34" y="268">whole-object reads, range requests, prefix listing</text>
+  <text x="34" y="288">strong read-after-write consistency</text>
+  <text x="34" y="308">5 TiB per object, 8 KiB metadata</text>
+
+  <rect x="390" y="196" width="350" height="30" rx="6" fill="#2a6f6f"/>
+  <text class="hdr" x="404" y="216">KV namespace</text>
+  <rect class="kv" x="390" y="226" width="350" height="96" rx="8"/>
+  <text class="b" x="404" y="248">Keys and values</text>
+  <text x="404" y="268">small cached values with a per-key TTL</text>
+  <text x="404" y="288">eventual, up to 60 seconds or more</text>
+  <text x="404" y="308">25 MiB per value, 512-byte keys</text>
+
+  <path class="arrow" d="M195 160 L195 194" marker-end="url(#cf09-bd-ar)"/>
+  <path class="arrow" d="M565 160 L565 194" marker-end="url(#cf09-bd-ar)"/>
+  <text x="205" y="188" fill="#16476A">provisions</text>
+  <text x="575" y="188" fill="#2a6f6f">provisions</text>
+
+  <rect x="20" y="342" width="720" height="30" rx="6" fill="#8a5a1f"/>
+  <text class="hdr" x="34" y="362">Worker runtime: bindings CONTENT and CONFIG</text>
+  <rect class="run" x="20" y="372" width="720" height="50" rx="8"/>
+  <text x="34" y="396">request-time reads and writes, outside Terraform</text>
+  <text x="34" y="414">the data plane never writes back into the state ledger</text>
+
+  <path class="arrow" d="M195 322 L195 340" marker-end="url(#cf09-bd-ar)"/>
+  <path class="arrow" d="M565 322 L565 340" marker-end="url(#cf09-bd-ar)"/>
+  <text x="205" y="336" fill="#132440">reads and writes</text>
+  <text x="575" y="336" fill="#132440">reads and writes</text>
+</svg></div>
+<p><strong>Read the table as a set of tests, not a feature list.</strong> Each row is a question to ask before provisioning; a "no" on consistency or size usually settles the choice without further debate.</p>
+<div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Test</th><th>R2 objects</th><th>KV values</th><th>What it decides</th></tr></thead><tbody><tr><td>Consistency</td><td>Strong read-after-write, list and delete</td><td>Eventual, up to 60 seconds or more</td><td>Whether a read may return stale data</td></tr><tr><td>Unit and ceiling</td><td>5 TiB per object, 1,024-byte key, 8 KiB metadata</td><td>25 MiB per value, 512-byte key, 1 KiB metadata</td><td>Whether the payload is a file or a field</td></tr><tr><td>Enumeration</td><td>Prefix and delimiter listing</td><td>Prefix and cursor listing</td><td>Whether the app browses a hierarchy</td></tr><tr><td>Expiry</td><td>Lifecycle by prefix and age or date</td><td>Per-key TTL, minimum 60 seconds</td><td>Whether data must vanish on a clock</td></tr><tr><td>Write rate</td><td>One concurrent write per second per key</td><td>One write per second per key</td><td>Whether this is a counter or a session</td></tr><tr><td>Access path</td><td>S3 API, Worker binding, custom domain</td><td>Worker binding, REST API</td><td>Which client owns the read</td></tr></tbody></table></div>
+<p><strong>The contract also decides the failure story.</strong> An R2 bucket that collects orphaned multipart uploads costs storage; a KV namespace that serves stale configuration costs correctness. The next section provisions both containers without pretending they are the same kind of resource.</p>
+<h2 id="provision-buckets-namespaces-and-bindings-separately">Provision Buckets, Namespaces and Bindings Separately</h2>
+<p><strong>Three objects, three identities, three lifecycles.</strong> A bucket is named and account-scoped; a namespace has an opaque ID and a human title; a binding is a name inside a Worker script that points at one of them. Treating the trio as one unit is how a rename becomes an outage.</p>
+<p><strong>The bucket's Terraform ID is its name.</strong> Import uses account, bucket name and jurisdiction, which is a hint that jurisdiction is part of identity rather than a cosmetic setting. The namespace is the opposite: the title is editable and the ID is generated, so never hard-code the ID in a variable or a Worker config.</p>
+<p><strong>A bucket cannot be renamed in place.</strong> Changing the name plans a create and a destroy, and the destroy is blocked while objects exist, so a "rename" becomes a migration. Derive the name from the environment and keep human labels in tags or documentation instead.</p>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-tag me-2"></i>A bucket name is identity</h4>
+<p>Renaming a bucket plans a create and a destroy, and the destroy blocks while objects exist, so the change becomes a migration. Put environment and purpose in the name from the start; keep human labels in documentation where they can change for free.</p>
+</div>
+<p><strong>Pin the versions before writing a resource.</strong> The example fixes Terraform 1.17.1 and provider 5.28.1, takes the account from a variable, and derives names from an environment string so the same root can build staging and production without copy-paste. The jurisdiction is explicit because it cannot be repaired later.</p>
+<pre><code class="language-hcl">terraform {
+  required_version = "1.17.1"
+
+  required_providers {
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "= 5.28.1"
+    }
+  }
+}
+
+variable "account_id" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+}
+
+locals {
+  bucket_name    = "site-content-${var.environment}"
+  namespace_name = "site-config-${var.environment}"
+}
+
+resource "cloudflare_r2_bucket" "content" {
+  account_id    = var.account_id
+  name          = local.bucket_name
+  jurisdiction  = "eu"
+  storage_class = "Standard"
+}
+
+resource "cloudflare_workers_kv_namespace" "config" {
+  account_id   = var.account_id
+  title        = local.namespace_name
+  jurisdiction = "eu"
+}</code></pre>
+<p><strong>Jurisdiction belongs at creation.</strong> For R2 the accepted values are default, eu, fedramp and us; for KV they are eu, fedramp and us. Neither service lets you move an existing container between jurisdictions, so a change in that field is a replacement, not an update.</p>
+<p><strong>Bindings are declared where the Worker lives.</strong> A bucket or namespace does not know which Worker uses it; the script's binding list does. Reference the resource attributes instead of repeating strings, so Terraform orders creation and a rename cannot leave a dangling name.</p>
+<pre><code class="language-hcl">resource "cloudflare_workers_script" "app" {
+  account_id  = var.account_id
+  script_name = "site-${var.environment}"
+
+  # Existing script content arguments omitted for clarity.
+  bindings = [
+    {
+      name         = "CONTENT"
+      type         = "r2_bucket"
+      bucket_name  = cloudflare_r2_bucket.content.name
+      jurisdiction = "eu"
+    },
+    {
+      name         = "CONFIG"
+      type         = "kv_namespace"
+      namespace_id = cloudflare_workers_kv_namespace.config.id
+    },
+  ]
+}</code></pre>
+<p><strong>The reference is also the dependency edge.</strong> Because the binding reads the bucket name and namespace ID, Terraform creates the containers first and updates the script afterwards. A literal string erases that edge and produces an apply that fails only when the Worker is invoked.</p>
+<p><strong>Binding names are code, not infrastructure.</strong> Renaming <code>CONTENT</code> in the script block without changing the Worker source produces a runtime error that no plan can catch. Treat the binding name as part of the application's interface and review it with the code that reads it.</p>
+<p><strong>Use one root per environment, or one root with environment-scoped keys.</strong> Two roots that both declare the same bucket will fight over it; a single root with <code>for_each</code> over environment names keeps addresses stable. The key is the environment, never the generated ID.</p>
+<p><strong>Failure branches are predictable.</strong> A duplicate bucket name in the account fails at create; a jurisdiction edit plans a replacement; deleting a non-empty bucket fails at the API; a binding that names the wrong environment succeeds and serves the wrong data. Only the last one is quiet, which is why the binding deserves a review separate from the bucket.</p>
+<p><strong>Import is the repair path for a container created elsewhere.</strong> The bucket imports by account, name and jurisdiction; the namespace imports by account and ID. Import binds identity without changing data, and the first plan then shows whether the configuration matches the container that already exists.</p>
+<p>Figure 3 follows the create order and puts the quiet failure beside the loud ones.</p>
+<div class="mermaid-container"><div class="mermaid-label">Provision Buckets, Namespaces and Bindings Separately</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    V["account_id and environment"] --> B["cloudflare_r2_bucket"]
+    V --> K["cloudflare_workers_kv_namespace"]
+    B --> C["cloudflare_r2_bucket_cors"]
+    B --> L["cloudflare_r2_bucket_lifecycle"]
+    B --> D["cloudflare_r2_custom_domain"]
+    B --> RB["binding type r2_bucket"]
+    K --> KB["binding type kv_namespace"]
+    RB --> W["cloudflare_workers_script"]
+    KB --> W
+    B -.-> F1["Failure: name already used<br/>in the account"]
+    K -.-> F2["Failure: jurisdiction changed<br/>means replacement"]
+    W -.-> F3["Failure: binding names<br/>another environment"]
+    B -.-> F4["Failure: destroy with<br/>objects still present"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class V,B,K,W primary;
+    class C,L,D,RB,KB secondary;
+    class F1,F4 danger;
+    class F2,F3 warn;
+</pre></div>
+<p><strong>A binding is not a permission grant.</strong> It exposes the bucket or namespace to the script, but the account token still needs the R2 and KV permission groups, and a public custom domain is a separate access path. Keeping those three ideas apart prevents "the binding exists, so access should work" debugging.</p>
+<p><strong>Two roots are better than one when ownership differs.</strong> If a platform team owns the bucket and an application team owns the Worker, publish the bucket name and namespace ID as outputs and consume them across the boundary. The ownership split is explicit, and neither team can delete the other's container by accident.</p>
+<h2 id="verify-cors-lifecycle-custom-domains-and-jurisdiction">Verify CORS, Lifecycle, Custom Domains and Jurisdiction</h2>
+<p><strong>Provider 5.x manages bucket policy, not just the bucket.</strong> CORS, lifecycle and custom domains are separate resources in 5.28.1, which means they can be reviewed, planned and destroyed independently. That is a change from older guides that reached for the AWS provider or the dashboard because the Cloudflare provider "did not support" the setting.</p>
+<p><strong>CORS is a browser contract, and it only applies when the request carries an Origin header.</strong> A command-line GET without that header will look as if the policy is missing. The provider resource takes a list of rules, each with allowed methods and origins, optional headers, exposed response headers and a preflight cache lifetime.</p>
+<pre><code class="language-hcl">resource "cloudflare_r2_bucket_cors" "content" {
+  account_id   = var.account_id
+  bucket_name  = cloudflare_r2_bucket.content.name
+  jurisdiction = "eu"
+
+  rules = [{
+    id = "public-assets"
+    allowed = {
+      methods = ["GET", "HEAD"]
+      origins = ["https://www.example.com"]
+      headers = ["if-none-match"]
+    }
+    expose_headers  = ["etag", "content-length"]
+    max_age_seconds = 3600
+  }]
+}</code></pre>
+<p><strong>Origins are matched as scheme, host and optional port, never as a path.</strong> A value with a trailing slash or a file path is invalid, a wildcard may appear once and can span periods, and ports cannot be wildcarded. If the browser sends an origin that is not in the list, the object still downloads for a direct request and fails for the page's JavaScript.</p>
+<p><strong>A permissive wildcard is a decision, not a shortcut.</strong> <code>*</code> allows any origin and is appropriate only for content that is already public and has no credentialed access. For anything behind a login, list the exact origins and keep the policy in review with the application's route table.</p>
+<p><strong>CORS changes are eventually visible and can be masked by cache.</strong> Propagation is usually quick but can take up to 30 seconds, and a custom domain that already cached an object will keep serving it without the new headers until the cache is purged. Purge the hostname after the apply, then repeat the preflight with the exact origin.</p>
+<p><strong>Lifecycle is a bucket-wide policy made of prefix-scoped rules.</strong> Each rule has an ID, an enabled flag and a prefix condition; actions can delete objects by age or date, abort incomplete multipart uploads, or move objects to Infrequent Access. An empty prefix means the whole bucket, which is the most common way a "temporary" rule deletes shared content.</p>
+<pre><code class="language-hcl">resource "cloudflare_r2_bucket_lifecycle" "content" {
+  account_id   = var.account_id
+  bucket_name  = cloudflare_r2_bucket.content.name
+  jurisdiction = "eu"
+
+  rules = [{
+    id      = "expire-build-artifacts"
+    enabled = true
+    conditions = {
+      prefix = "artifacts/"
+    }
+    delete_objects_transition = {
+      condition = {
+        type    = "Age"
+        max_age = 2592000
+      }
+    }
+    abort_multipart_uploads_transition = {
+      condition = {
+        type    = "Age"
+        max_age = 86400
+      }
+    }
+  }]
+}</code></pre>
+<p><strong>Deletion is asynchronous, and the clock starts at the object's age.</strong> R2 typically removes an object within 24 hours of the expiration value it reports, and a newly applied rule may take time to reach existing objects. A test that uploads an object and waits a minute proves nothing; read the rule back and verify the configuration instead.</p>
+<p><strong>Give each retention class its own prefix.</strong> Artifacts, exports and user uploads rarely share a lifetime, and separate prefixes make each rule auditable. A single empty-prefix rule is easy to write and almost impossible to reason about six months later.</p>
+<p><strong>Two rules on the same prefix do not merge.</strong> When a delete and a storage-class transition fall within the same 24-hour window, delete wins. The default bucket lifecycle already aborts multipart uploads after seven days, so an explicit rule that also aborts them is a deliberate override, not a new safety net.</p>
+<p><strong>A custom domain is the production access path; r2.dev is a development URL.</strong> The custom domain resource requires a zone in the same account, creates the DNS record, and exposes ownership and certificate status as computed fields. The managed <code>r2.dev</code> domain is rate-limited and bypasses WAF and Access, so leaving it enabled after adding a custom domain leaves a second, weaker door open.</p>
+<p><strong>Caching on a custom domain deliberately relaxes R2's consistency.</strong> Once Cloudflare caches an object, an overwrite or delete can remain invisible until the TTL expires or the cache is purged. If the application depends on immediate visibility, read through the binding or the S3 API, not through the public hostname.</p>
+<pre><code class="language-hcl">resource "cloudflare_r2_custom_domain" "assets" {
+  account_id  = var.account_id
+  bucket_name = cloudflare_r2_bucket.content.name
+  domain      = "assets.example.com"
+  zone_id     = var.zone_id
+  enabled     = true
+  min_tls     = "1.2"
+}</code></pre>
+<p><strong>Jurisdiction is a data-residency promise, not a latency hint.</strong> A location hint is best-effort and honored only on first creation; jurisdiction guarantees storage within a region and cannot be changed. Set it deliberately, record it next to the bucket name, and remember that a jurisdiction-specific S3 endpoint is required for object operations.</p>
+<p><strong>Jurisdiction constrains durable storage, not every cache.</strong> KV can cache values outside the jurisdiction on Cloudflare's network even when the namespace is jurisdiction-restricted; the guarantee covers where the data is durably stored. Read the data-location page for the exact promise before writing it into a compliance statement.</p>
+<p><strong>The binding enum is not identical to the bucket enum.</strong> In this release the bucket resource accepts default, eu, fedramp and us, while the Worker binding lists eu, fedramp and fedramp-high. Read both schemas before copying a value; a mismatch fails at plan time, which is the cheap place to find it.</p>
+<p><strong>Adoption is limited by import support.</strong> In 5.28.1, CORS, lifecycle and custom-domain resources do not support import. If the policy already exists in the dashboard, the first apply will overwrite it, so export the current JSON, put it in review, and treat the apply as a migration rather than an adoption.</p>
+<p><strong>Verification is two-sided: the API's view and the browser's view.</strong> Read the policy back through Wrangler or the S3 API, then make a real preflight and a real GET with an Origin header. A policy that exists but never reaches the response is a cache or origin-matching problem, not a Terraform problem.</p>
+<pre><code class="language-text"># Read the policy back from Cloudflare.
+npx wrangler r2 bucket cors list site-content-prod
+npx wrangler r2 bucket lifecycle list site-content-prod
+
+# Preflight and GET must both carry the request Origin header.
+curl -si -X OPTIONS -H "Origin: https://www.example.com" \
+  -H "Access-Control-Request-Method: GET" \
+  https://assets.example.com/app.js
+
+curl -sI -H "Origin: https://www.example.com" \
+  https://assets.example.com/app.js</code></pre>
+<h2 id="keep-bulk-content-uploads-and-runtime-data-outside-ordinary-state">Keep Bulk Content Uploads and Runtime Data Outside Ordinary State</h2>
+<p><strong>State is a control-plane ledger, not a content store.</strong> Every attribute of every managed resource is serialized into the state file, including values you might expect to remain remote. A bucket's name and policy belong there; a million object keys or a session token do not.</p>
+<div class="highlight-box">
+<h4 class="highlight-title"><i class="fas fa-database me-2"></i>State is a ledger, not a drive</h4>
+<p>Terraform state should describe the bucket and its policy, never the objects inside it. Bulk data belongs in a sync pipeline, runtime values belong in the service, and a managed KV key is acceptable only as a small reviewed seed.</p>
+</div>
+<p><strong>The provider has a resource for individual KV keys, and it is a trap for runtime data.</strong> <code>cloudflare_workers_kv</code> writes a key and its value through Terraform, so the value is stored in state and every rotation becomes a plan. Use it for a small, reviewed seed only, and never for values that change per request or per user.</p>
+<p><strong>Bulk objects move through a data pipeline.</strong> Wrangler can put a single object, the S3 API can sync a directory, and the Workers API can write at request time; all three bypass Terraform and none of them touch state. Choose the path by volume and cadence, then give it credentials scoped to object write on one bucket.</p>
+<pre><code class="language-text"># One object, useful for a smoke test or a single asset.
+npx wrangler r2 object put "site-content-prod/assets/app.js" \
+  --file dist/app.js --content-type application/javascript --remote
+
+# A release prefix avoids mirror deletes against shared content.
+aws s3 sync ./dist "s3://site-content-prod/releases/2026-11-06" \
+  --endpoint-url "https://&lt;ACCOUNT_ID&gt;.r2.cloudflarestorage.com" --region auto
+
+# KV seeds are reviewed JSON, not per-request writes.
+npx wrangler kv bulk put config-seed.json \
+  --namespace-id "$KV_NAMESPACE_ID" --remote</code></pre>
+<p><strong>Content sync is a release step, not an apply step.</strong> A sync should be idempotent, write to a versioned or content-addressed prefix, and verify checksums before it flips a pointer. Deleting from the destination is a separate, reviewed operation; a sync that mirrors deletions will happily remove objects another system still serves.</p>
+<p><strong>Content-addressed keys make the pipeline reversible.</strong> Writing <code>assets/&lt;hash&gt;/app.js</code> means a new release never overwrites the object a previous release serves, and rollback is a pointer change rather than a re-upload. The cost is a cleanup policy for old hashes, which belongs in the lifecycle rules.</p>
+<p><strong>KV seeds are configuration releases.</strong> Store the seed as a reviewed JSON file, write it with a namespace ID resolved from Terraform output, and give each key a TTL only when expiry is part of the contract. A seed that runs on every deploy and overwrites runtime state is a rollback generator.</p>
+<p><strong>A seed needs its own version marker.</strong> Write the schema version beside the values, so a Worker can detect an old seed instead of silently reading a shape it no longer understands. The marker is small, stable and worth more than any amount of deployment documentation.</p>
+<p><strong>Runtime writes belong to the Worker.</strong> A Worker binding can put an object or a key without any Terraform involvement, which is exactly what a session, a preference or an uploaded file needs. The binding name is the contract; the data is not.</p>
+<p><strong>Three cadences, three credential scopes.</strong> Infrastructure changes on merge, content on release, runtime continuously. A single admin token that can do all three makes every pipeline a potential destroyer of the others' data; split the tokens and the blast radius follows.</p>
+<p>Figure 4 puts the three pipelines beside the one ledger they must not write into.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 430" width="100%" role="img" aria-labelledby="cf09-pipelines-title cf09-pipelines-desc" id="svg-cf09-pipelines">
+  <title id="cf09-pipelines-title">Infrastructure, content and runtime pipelines with one state ledger</title>
+  <desc>A merge runs Terraform and updates state. A release syncs objects into R2 and seeds reviewed values into KV. Runtime requests read and write through Worker bindings. Only the infrastructure pipeline writes state, and no content path crosses that boundary.</desc>
+  <rect x="0" y="0" width="760" height="430" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-cf09-pipelines text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-cf09-pipelines .cap {font-size:15px;font-weight:700}
+#svg-cf09-pipelines .hdr {font-size:13px;font-weight:700;fill:#ffffff}
+#svg-cf09-pipelines .ledger {fill:#132440;fill-opacity:0.10;stroke:#132440}
+#svg-cf09-pipelines .infra {fill:#16476A;fill-opacity:0.12;stroke:#16476A}
+#svg-cf09-pipelines .sync {fill:#3B9797;fill-opacity:0.14;stroke:#3B9797}
+#svg-cf09-pipelines .seed {fill:#4a90c4;fill-opacity:0.14;stroke:#4a90c4}
+#svg-cf09-pipelines .run {fill:#c4873b;fill-opacity:0.14;stroke:#c4873b}
+#svg-cf09-pipelines .arrow {fill:none;stroke:#132440;stroke-width:1.4}
+#svg-cf09-pipelines .bad {fill:none;stroke:#BF092F;stroke-width:1.6;stroke-dasharray:6 4}
+#svg-cf09-pipelines .b {font-weight:600}
+  </style>
+  <defs>
+    <marker id="cf09-pl-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="30">Three cadences, one ledger</text>
+
+  <rect x="20" y="46" width="720" height="32" rx="6" fill="#132440"/>
+  <text class="hdr" x="34" y="67">Terraform state: names, identifiers and policy only</text>
+  <rect class="ledger" x="20" y="78" width="720" height="62" rx="8"/>
+  <text x="34" y="102">bucket name and jurisdiction, namespace title and ID</text>
+  <text x="34" y="124">CORS, lifecycle, custom domain, binding names</text>
+
+  <rect x="20" y="170" width="230" height="32" rx="6" fill="#16476A"/>
+  <text class="hdr" x="34" y="191">Infrastructure apply</text>
+  <rect class="infra" x="20" y="202" width="230" height="96" rx="8"/>
+  <text class="b" x="34" y="226">on merge</text>
+  <text x="34" y="248">plan, review, apply</text>
+  <text x="34" y="268">writes state</text>
+  <text x="34" y="288">creates containers</text>
+
+  <rect x="265" y="170" width="230" height="32" rx="6" fill="#2a6f6f"/>
+  <text class="hdr" x="279" y="191">Content sync</text>
+  <rect class="sync" x="265" y="202" width="230" height="96" rx="8"/>
+  <text class="b" x="279" y="226">on release</text>
+  <text x="279" y="248">versioned prefix</text>
+  <text x="279" y="268">checksums first</text>
+  <text x="279" y="288">never writes state</text>
+
+  <rect x="510" y="170" width="230" height="32" rx="6" fill="#16476A"/>
+  <text class="hdr" x="524" y="191">KV seed</text>
+  <rect class="seed" x="510" y="202" width="230" height="96" rx="8"/>
+  <text class="b" x="524" y="226">on reviewed change</text>
+  <text x="524" y="248">JSON file in the repo</text>
+  <text x="524" y="268">explicit TTL per key</text>
+  <text x="524" y="288">never writes state</text>
+
+  <rect x="20" y="340" width="720" height="32" rx="6" fill="#8a5a1f"/>
+  <text class="hdr" x="34" y="361">Worker runtime: reads and writes through bindings</text>
+  <rect class="run" x="20" y="372" width="720" height="44" rx="8"/>
+  <text x="34" y="398">per request, continuous, no Terraform in the path, no state mutation</text>
+
+  <path class="arrow" d="M135 168 L135 142" marker-end="url(#cf09-pl-ar)"/>
+  <text x="145" y="162" fill="#132440">reads and writes state</text>
+
+  <path class="bad" d="M265 158 L740 158"/>
+  <text x="279" y="152" fill="#BF092F" font-weight="600">content paths never cross into state</text>
+
+  <path class="arrow" d="M380 298 L380 338" marker-end="url(#cf09-pl-ar)"/>
+  <text x="390" y="320" fill="#132440">serves</text>
+</svg></div>
+<p><strong>Retention needs one owner per rule.</strong> Lifecycle rules, bucket locks and application TTLs can all remove data; overlapping rules produce surprises that look like data loss. Decide whether the bucket policy, the object's key prefix, or the application owns expiry, and document the answer where the next operator will find it.</p>
+<p><strong>Deletion is not the same as cleanup.</strong> Removing a Terraform resource deletes the container, while removing it from state only stops management. For a bucket with content, the first is an outage; for a namespace with keys, it is an outage plus data loss. Mark the containers that must survive a plan with <code>prevent_destroy</code>, and keep content deletion in the data pipeline.</p>
+<p><strong>The state file should be boring.</strong> If a plan ever shows object keys or KV values, the boundary has already been crossed; fix the configuration before the state grows and the secret spreads to every backend copy.</p>
+<p><strong>Use a remote backend with encryption and locking before the first shared apply.</strong> State will contain resource identifiers and binding names, and a local file on a laptop is a single point of failure. The backend is part of the storage boundary even though it lives outside Cloudflare.</p>
+<h2 id="prove-access-and-cleanup-without-destroying-shared-data">Prove Access and Cleanup Without Destroying Shared Data</h2>
+<p><strong>A storage boundary is proven by four separate checks.</strong> The binding resolves, the public path serves the object with the right headers, the lifecycle or retention rule is actually configured, and destroy refuses to remove data that still exists. Passing one check says nothing about the other three.</p>
+<div class="highlight-box amber">
+<h4 class="highlight-title"><i class="fas fa-vial me-2"></i>Four checks, four failure modes</h4>
+<p>Binding, public path, retention configuration and destroy protection each fail differently. Run all four on a run-specific container and record the results in the change ticket, or a green deploy will hide whichever check nobody performed.</p>
+</div>
+<p><strong>Write the checks into the change ticket, not into memory.</strong> Each one has a different failure mode, and a reviewer who sees all four results can tell whether the boundary was tested or merely deployed. The ticket is also the place to record which container was disposable.</p>
+<p><strong>Use disposable containers with a run-specific suffix.</strong> Create a bucket and namespace for the exercise, never reuse a production name, and record the suffix in the change ticket. A test that writes into the real content bucket is not a test; it is an unannounced deployment.</p>
+<p><strong>Start with the private path.</strong> Invoke the Worker route that reads through the binding and confirm it returns the object you uploaded, then write a new key and read it back immediately. On R2 the second read must see the write; on KV the same check proves only local visibility, not global consistency.</p>
+<p><strong>Then prove the public path with an Origin header.</strong> A preflight OPTIONS request should return the allowed methods and headers, and a GET should return the matching allow-origin value plus any exposed headers. Without the Origin header, R2 returns the object but no CORS headers, which is the most common false negative.</p>
+<p><strong>Lifecycle proof reads the configuration, not the clock.</strong> R2 deletes asynchronously and typically removes objects within 24 hours of their expiration value, so an exercise cannot wait for the object to vanish. Read the rule back, confirm its prefix and age, and use a dedicated prefix so the rule's scope is visible in the response.</p>
+<p><strong>Cleanup starts by emptying the disposable bucket.</strong> R2 refuses to delete a non-empty bucket and the provider has no force-destroy switch, so list and delete the objects, abort incomplete multipart uploads, then destroy. For KV, deleting the namespace removes every key in it, which is why the exercise uses a namespace created for the run.</p>
+<p><strong>Guard the shared containers before the exercise, not after.</strong> A <code>prevent_destroy</code> lifecycle on the production bucket and namespace turns an accidental destroy into a plan error, and a comment that names the owner makes the intent visible. The disposable containers should not carry the guard, so cleanup remains possible.</p>
+<p><strong>Order matters when the Worker is shared.</strong> Remove or update the binding before destroying a container the production Worker still references; Terraform's graph will destroy the script if it owns it, but a script managed elsewhere will simply start failing at runtime. Check who references the bucket and namespace before approving the destroy.</p>
+<p><strong>Capture evidence that a reviewer can check.</strong> Save the plan output, the CORS response headers, the lifecycle rule as returned by the API, and the object count before and after cleanup. Screenshots of a dashboard are weaker evidence than four small text files with timestamps.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Verify the storage boundary</h4><p><strong>Execution status: design-only.</strong> The commands below were not run against a live account for this article. You perform the exercise with your own disposable names and keep the output; the evidence is yours, not a transcript.</p>
+<p><strong>Prerequisites.</strong> An account where you can create R2 buckets and KV namespaces, a token with the R2 and KV write permission groups, Terraform 1.17.1 with provider 5.28.1, Wrangler, and a Worker route that reads a bucket and a namespace through bindings. Use a bucket name and namespace title that include a run suffix you can identify later.</p>
+<ol><li>Apply the containers only: the bucket, the namespace, and their bindings. Confirm the namespace ID in the output and that the bucket reports the jurisdiction you requested.</li><li>Upload one small object under a dedicated test prefix, using the same path the content pipeline would use. Record its key and checksum.</li><li>Read the object through the Worker binding, then write a second object and read it back in the same request. On R2 the second read must see the new bytes.</li><li>Submit a preflight OPTIONS request with the real Origin header, followed by a GET with the same header. Record the status, the allow-origin value and every exposed header.</li><li>Apply one lifecycle rule scoped to the test prefix, then read the policy back through Wrangler. Confirm the rule ID, prefix, age and action; do not wait for deletion.</li><li>Attempt the destroy plan while one test object remains and confirm the API refuses the non-empty bucket. Then delete the test objects, abort any incomplete multipart upload, and apply the destroy.</li><li>Delete the test namespace only after confirming no Worker binding still references it. A namespace delete removes every key, including keys written by the runtime.</li><li>Run a final plan with detailed exit codes and confirm it is empty, then remove the disposable names from the review record.</li></ol>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Check</th><th>Command shape</th><th>Pass looks like</th></tr></thead><tbody><tr><td>Binding</td><td>Worker route through <code>CONTENT</code> and <code>CONFIG</code></td><td>Object bytes and the seeded value are returned</td></tr><tr><td>Consistency</td><td>Write then read through the binding</td><td>R2 returns the new object immediately</td></tr><tr><td>CORS</td><td>OPTIONS and GET with <code>Origin</code></td><td>Matching allow-origin and exposed headers</td></tr><tr><td>Lifecycle</td><td><code>wrangler r2 bucket lifecycle list</code></td><td>Rule ID, prefix and age match the HCL</td></tr><tr><td>Guardrail</td><td>Destroy with one object present</td><td>API refuses the non-empty bucket</td></tr><tr><td>Cleanup</td><td>Empty, then destroy, then plan</td><td>Destroy succeeds and the plan is empty</td></tr></tbody></table></div>
+<p><strong>Expected observation.</strong> The bucket and namespace appear in state with stable addresses, the Worker resolves both bindings, and the public object returns the configured CORS headers only when the request carries a matching Origin. The lifecycle rule is visible in the API response, but the test object is still present because its age has not elapsed and deletion is asynchronous. The destroy attempt fails while the object exists and succeeds after the prefix is emptied.</p>
+<p><strong>Failure checks.</strong> A binding that returns undefined usually points at a different environment's bucket or namespace. A GET without CORS headers but a successful body usually means the request lacked an Origin header or the cached response predates the policy. A lifecycle rule that disappears after apply usually means another root manages the same bucket. A destroy that removes objects without complaint means the container was empty or the test used the wrong bucket.</p>
+<p><strong>Cost dimensions.</strong> The exercise creates a few small objects and a handful of operations, which costs cents at most; KV's free allowance covers a short test. Storage and operations are the billable dimensions, and egress from R2 is not charged. Destroy the disposable containers to stop storage charges, and remove any test token when the exercise ends.</p>
+<p><strong>Cleanup.</strong> Empty the bucket, delete the test prefix, then destroy the bucket and namespace. Keep the production bucket's <code>prevent_destroy</code> guard in place, and verify that removing a test binding did not leave the production Worker pointing at a deleted namespace. If the exercise changed a shared CORS policy, restore the reviewed JSON and purge the custom-domain cache.</p>
+<p><strong>References</strong> (checked 6 November 2026): <a href="https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/r2_bucket">R2 bucket resource</a>, <a href="https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/r2_bucket_cors">R2 CORS resource</a>, <a href="https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/r2_bucket_lifecycle">R2 lifecycle resource</a>, <a href="https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/r2_custom_domain">R2 custom domain resource</a>, <a href="https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/workers_kv_namespace">KV namespace resource</a>, <a href="https://developers.cloudflare.com/r2/reference/consistency/">R2 consistency</a>, <a href="https://developers.cloudflare.com/r2/buckets/object-lifecycles/">R2 object lifecycles</a>, <a href="https://developers.cloudflare.com/r2/buckets/cors/">R2 CORS</a>, <a href="https://developers.cloudflare.com/kv/concepts/how-kv-works/">KV consistency</a>, <a href="https://developers.cloudflare.com/kv/platform/limits/">KV limits</a>, <a href="https://developers.cloudflare.com/r2/buckets/public-buckets/">public buckets</a>, and <a href="https://developers.cloudflare.com/r2/reference/data-location/">data location</a>.</p></div>
+<div class="series-next"><h4><i class="fas fa-arrow-right me-2"></i>Next in the Series</h4><p>In <a href="cloudflare-d1-queues-durable-objects-workflows.html"><strong>Stateful Workers: D1, Queues, Durable Objects and Workflows</strong></a>, we'll explore Coordinate infrastructure dependencies with separately versioned application schemas and state transitions.</p></div>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Worker Bindings, Secrets and Configuration Ownership</h5><p class="text-muted small mb-2">Wire application capabilities to infrastructure IDs without configuration drift or unverified secret guarantees</p><a href="cloudflare-workers-bindings-secrets-ownership.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+<!-- Series Previous/Next Navigation --><div class="series-nav"><a href="cloudflare-workers-bindings-secrets-ownership.html" class="series-nav-item prev"><span class="nav-label"><i class="fas fa-arrow-left me-1"></i>Previous</span><span class="nav-title">Worker Bindings, Secrets and Configuration Ownership</span></a><a href="cloudflare-d1-queues-durable-objects-workflows.html" class="series-nav-item next"><span class="nav-label">Next <i class="fas fa-arrow-right ms-1"></i></span><span class="nav-title">Stateful Workers: D1, Queues, Durable Objects and Workflows</span></a></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

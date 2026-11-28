@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Separate transport delivery from business-level effects. Define idempotency keys and durable deduplication boundaries." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="idempotency, retries, stream replay, exactly-once" />
+    <meta property="og:title" content="Retries and Replay Without Duplicate Business Actions" />
+    <meta property="og:description" content="Separate transport delivery from business-level effects" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-05" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/cloudflare/deep-dive-idempotency-retries-and-stream-replay.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/cloudflare/deep-dive-idempotency-retries-and-stream-replay-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/cloudflare/deep-dive-idempotency-retries-and-stream-replay-tw.jpg" />
+
+    <title>Retries and Replay Without Duplicate Business Actions - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/cloudflare/deep-dive-idempotency-retries-and-stream-replay.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" id="prism-theme" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css" id="prism-default" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-dark.min.css" id="prism-dark" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-twilight.min.css" id="prism-twilight" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-okaidia.min.css" id="prism-okaidia" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-solarizedlight.min.css" id="prism-solarizedlight" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/toolbar/prism-toolbar.min.css" />
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Cloudflare</a>
+                <h1 class="display-4 fw-bold mb-3">Retries and Replay Without Duplicate Business Actions</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 5, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>30 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Separate transport delivery from business-level effects</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#messages-can-arrive-more-than-once" onclick="closeNav()">Messages Can Arrive More Than Once</a></li><li><a href="#a-durable-idempotency-record-has-its-own-failure-modes" onclick="closeNav()">A Durable Idempotency Record Has Its Own Failure Modes</a></li><li><a href="#queue-redelivery-and-stream-replay-differ" onclick="closeNav()">Queue Redelivery and Stream Replay Differ</a></li><li><a href="#external-side-effects-need-reconciliation" onclick="closeNav()">External Side Effects Need Reconciliation</a></li><li><a href="#walk-through-a-crash-between-commit-and-acknowledgment" onclick="closeNav()">Walk Through a Crash Between Commit and Acknowledgment</a></li><li><a href="#demonstrate-recovery-with-a-recorded-event-history" onclick="closeNav()">Demonstrate Recovery With a Recorded Event History</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="messages-can-arrive-more-than-once">Messages Can Arrive More Than Once</h2>
+<p>Kestrel Supply sells replacement parts. A customer pays for order 1042. A webhook reaches a Worker, the Worker writes to a queue, and a consumer creates the shipment and emails a receipt. Both succeed. Then the isolate is evicted before its acknowledgement reaches the queue, so the queue delivers the message again. A second shipment is created, and the customer gets two receipts and two parcels.</p>
+<p>Nothing is broken. The queue delivered, the handler ran, the provider sent. The bug is that the system equated <em>delivering a message</em> with <em>performing a business action</em>.</p>
+<p>A courier's signature proves the envelope arrived, not that the invoice inside was paid. Transport acknowledgement is a fact about the envelope; a business effect is a fact about the world.</p>
+<p><strong>Five terms keep delivery and effect apart.</strong></p>
+<ul><li><strong>Transport delivery</strong> is one broker attempt to hand a message to a consumer. It may happen zero or more times.</li><li>A <strong>business effect</strong> is a state change outside the handler: a row inserted, a payment captured, an email accepted.</li><li><strong>Idempotent</strong> means applying the same intent twice leaves the same state as applying it once: <code>f(f(x)) = f(x)</code>, for business state.</li><li>An <strong>idempotency key</strong> is a stable identifier for one intent, assigned by the producer before the first send and copied unchanged through every retry. <code>order:1042:shipment</code> is a key; a UUID minted inside the consumer is not.</li><li>A <strong>deduplication window</strong> is how long the key is remembered; a <strong>durable deduplication boundary</strong> is the store that survives the handler's crash and is consulted atomically before the effect.</li></ul>
+<p>The model is short: <em>delivery count is not under your control; effect count is.</em> Queues delivers at least once, keeps one consumer configuration per queue, and does not preserve publish order (<a href="https://developers.cloudflare.com/queues/reference/how-queues-works/">How Queues Works</a>). K2 delivers every record to every subscription at least once, redelivers after a negative acknowledgement or expired lease, and deduplicates on neither produce nor consume (<a href="https://developers.cloudflare.com/k2/reference/delivery-guarantees/">K2 delivery guarantees</a>). Neither offers exactly-once delivery.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-scale-balanced me-2"></i>Exactly-once is an effect property</h4>
+<p>Exactly-once is not a delivery mode you can buy. It is built from at-least-once delivery, a durable key, and an effect that tolerates repetition. A key gives exactly-once effects for one call inside its window; a unique constraint gives them for a row.</p>
+</div>
+<p>Figure 1 traces the duplicate: the producer assigns the key once, attempt 1 performs and records the effect, the acknowledgement is lost, and attempt 2 suppresses the repeat.</p>
+<div class="mermaid-container"><div class="mermaid-label">Messages Can Arrive More Than Once</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    P["Producer: order 1042<br/>key = order:1042:shipment"] --> Q[("Broker stores<br/>one message")]
+    Q --> A1["Attempt 1:<br/>consumer runs"]
+    A1 --> C1["Claim key in durable store<br/>status = in_progress"]
+    C1 --> E1["Create shipment<br/>send receipt"]
+    E1 --> K1["Mark key succeeded<br/>store external reference"]
+    K1 --> ACK{"Acknowledgement<br/>reaches the broker?"}
+    ACK -->|"yes"| DONE["Message retired"]
+    ACK -->|"no: lease expires,<br/>nack, or crash"| A2["Attempt 2:<br/>same key arrives"]
+    A2 --> C2{"Existing record<br/>for this key?"}
+    C2 -->|"succeeded"| SUP["Return stored outcome<br/>skip the effect"]
+    C2 -->|"in_progress, lease live"| WAIT["Retry later,<br/>do not run twice"]
+    C2 -->|"in_progress, lease stale"| REC["Reconcile with the<br/>external system first"]
+    C2 -->|"absent"| C1
+    SUP --> ACK2["Acknowledge again"]
+    WAIT --> ACK2
+    REC --> ACK2
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class ACK,ACK2 primary;
+    class P,A1,C1,E1,K1,DONE,A2,C2,SUP,WAIT,REC secondary;
+</pre></div>
+<p>Figure 2 redraws the flow as five boundaries. Each answers a different question, and the mistake is almost always assigning an answer to the wrong one.</p>
+<div class="text-center my-4"><svg viewBox="0 0 900 440" width="100%" role="img" aria-labelledby="fig2-title fig2-desc" xmlns="http://www.w3.org/2000/svg" id="svg-26b53b67e3">
+  <title id="fig2-title">Five boundaries between a business intent and its effect</title>
+  <desc id="fig2-desc">A producer assigns an idempotency key. The transport may deliver the message more than once. The handler may therefore run more than once. A durable deduplication record decides whether the effect may run. The external system applies the effect and may have its own idempotency window.</desc>
+  <rect x="0" y="0" width="900" height="440" rx="10" fill="#f8f9fa"/>
+  <defs>
+    <marker id="fig2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#16476A"/>
+    </marker>
+  </defs>
+  <style>
+#svg-26b53b67e3 text {fill:#132440;paint-order:stroke;stroke:#f8f9fa;stroke-width:1.5px;stroke-linejoin:round;font-family:system-ui,sans-serif;font-size:12px}
+#svg-26b53b67e3 .t {font-size:14px;font-weight:600;fill:#132440}
+#svg-26b53b67e3 .h {font-size:12px;font-weight:600;fill:#16476A}
+#svg-26b53b67e3 .box {fill:#16476A;fill-opacity:0.21;stroke:#16476A;stroke-width:1.5}
+#svg-26b53b67e3 .zone {fill:#16476A;fill-opacity:0.17;stroke:#132440;stroke-dasharray:6 4}
+#svg-26b53b67e3 .flow {fill:none;stroke:#16476A;stroke-width:1.5}
+#svg-26b53b67e3 .back {fill:none;stroke:#c4873b;stroke-dasharray:5 4}
+#svg-26b53b67e3 .c-healthy {fill:#3B9797;fill-opacity:0.26;stroke:#3B9797}
+#svg-26b53b67e3 .c-neutral {fill:#16476A;fill-opacity:0.22;stroke:#16476A}
+#svg-26b53b67e3 .c-caution {fill:#c4873b;fill-opacity:0.27;stroke:#c4873b}
+#svg-26b53b67e3 .c-authority {fill:#16476A;fill-opacity:0.24;stroke:#16476A}
+#svg-26b53b67e3 .c-optional {fill:#16476A;fill-opacity:0.26;stroke:#16476A}
+#svg-26b53b67e3 .zone.c-healthy {fill-opacity:0.21}
+#svg-26b53b67e3 .zone.c-neutral {fill-opacity:0.17}
+#svg-26b53b67e3 .zone.c-caution {fill-opacity:0.22}
+#svg-26b53b67e3 .zone.c-authority {fill-opacity:0.19}
+#svg-26b53b67e3 .zone.c-optional {fill-opacity:0.19}
+#svg-26b53b67e3 #fig2-arrow path {fill:#16476A}
+  </style>
+  <text class="t" x="16" y="26">The effect count is decided at the durable boundary, not by the broker</text>
+
+  <rect class="zone c-healthy" x="10" y="46" width="160" height="300" rx="8"/>
+  <text class="h" x="22" y="70">Producer</text>
+  <text x="22" y="94">Owns the intent</text>
+  <text x="22" y="114">Assigns the key once</text>
+  <text x="22" y="134">order:1042:shipment</text>
+  <text x="22" y="160">Never regenerates it</text>
+  <text x="22" y="180">on a retry</text>
+  <rect class="box c-healthy" x="22" y="198" width="136" height="60" rx="4"/>
+  <text x="32" y="220">Boundary 1</text>
+  <text x="32" y="240">Who names the intent?</text>
+
+  <rect class="zone c-neutral" x="186" y="46" width="160" height="300" rx="8"/>
+  <text class="h" x="198" y="70">Transport</text>
+  <text x="198" y="94">May deliver 1..n times</text>
+  <text x="198" y="114">Queues: at least once</text>
+  <text x="198" y="134">K2: at least once</text>
+  <text x="198" y="154">per subscription</text>
+  <text x="198" y="180">No deduplication</text>
+  <rect class="box c-neutral" x="198" y="198" width="136" height="60" rx="4"/>
+  <text x="208" y="220">Boundary 2</text>
+  <text x="208" y="240">What is promised?</text>
+
+  <rect class="zone c-caution" x="362" y="46" width="160" height="300" rx="8"/>
+  <text class="h" x="374" y="70">Handler</text>
+  <text x="374" y="94">May run 1..n times</text>
+  <text x="374" y="114">Can crash at any line</text>
+  <text x="374" y="134">Can keep running after</text>
+  <text x="374" y="154">its lease expires</text>
+  <text x="374" y="180">Holds no truth</text>
+  <rect class="box c-caution" x="374" y="198" width="136" height="60" rx="4"/>
+  <text x="384" y="220">Boundary 3</text>
+  <text x="384" y="240">Is retry safe here?</text>
+
+  <rect class="zone c-authority" x="538" y="46" width="160" height="300" rx="8"/>
+  <text class="h" x="550" y="70">Durable record</text>
+  <text x="550" y="94">One row or object</text>
+  <text x="550" y="114">per idempotency key</text>
+  <text x="550" y="134">Atomic claim</text>
+  <text x="550" y="154">Stores the outcome</text>
+  <text x="550" y="174">and the external id</text>
+  <rect class="box c-authority" x="550" y="198" width="136" height="60" rx="4"/>
+  <text x="560" y="220">Boundary 4</text>
+  <text x="560" y="240">Who decides twice?</text>
+
+  <rect class="zone c-optional" x="714" y="46" width="176" height="300" rx="8"/>
+  <text class="h" x="726" y="70">External system</text>
+  <text x="726" y="94">Applies the effect</text>
+  <text x="726" y="114">Its own key window</text>
+  <text x="726" y="134">May accept, reject,</text>
+  <text x="726" y="154">or time out</text>
+  <text x="726" y="180">Owns its own truth</text>
+  <rect class="box c-optional" x="726" y="198" width="152" height="60" rx="4"/>
+  <text x="736" y="220">Boundary 5</text>
+  <text x="736" y="240">Can you ask it later?</text>
+
+  <line class="flow" x1="170" y1="120" x2="184" y2="120" marker-end="url(#fig2-arrow)"/>
+  <line class="flow" x1="346" y1="120" x2="360" y2="120" marker-end="url(#fig2-arrow)"/>
+  <line class="flow" x1="522" y1="120" x2="536" y2="120" marker-end="url(#fig2-arrow)"/>
+  <line class="flow" x1="698" y1="120" x2="712" y2="120" marker-end="url(#fig2-arrow)"/>
+  <line class="back" x1="618" y1="140" x2="442" y2="140" marker-end="url(#fig2-arrow)"/>
+  <text x="452" y="132">claim result</text>
+  <line class="back" x1="442" y1="256" x2="618" y2="256" marker-end="url(#fig2-arrow)"/>
+  <text x="452" y="250">reconcile unknown state</text>
+
+  <rect class="box" x="10" y="362" width="880" height="60" rx="8"/>
+  <text x="24" y="384">A duplicate is only a bug when it crosses boundary 4 or 5 without being recognised.</text>
+  <text x="24" y="404">Delivery at boundary 2 is allowed to repeat. Effect at boundary 5 is not, unless it can be keyed or queried.</text>
+</svg></div>
+<p>The key belongs to the producer: only the producer knows the intent before any attempt exists. A consumer that mints a key on start is labelling each duplicate as a fresh intent. Idempotency is also not <em>uniqueness</em> (a unique row does not prove the work finished) or <em>ordering</em> (two idempotent events can land backwards); each needs its own mechanism.</p>
+<h2 id="a-durable-idempotency-record-has-its-own-failure-modes">A Durable Idempotency Record Has Its Own Failure Modes</h2>
+<p>The record is a write, so it fails too. No transaction spans a D1 row and a payment provider call; there is always a gap, and the crash can land inside it.</p>
+<p><strong>The crash can land in four places, and each fails differently.</strong></p>
+<div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Crash point</th><th>What the record says</th><th>What the world shows</th><th>A naive retry</th><th>What the design must do</th></tr></thead><tbody><tr><td>Before the claim</td><td>Nothing</td><td>No effect</td><td>Proceeds</td><td>Nothing; this is the safe case</td></tr><tr><td>After the claim, before the effect</td><td><code>in_progress</code></td><td>No effect</td><td>Suppresses the retry</td><td>Expire the lease, then prove the effect is absent</td></tr><tr><td>After the effect, before the outcome is recorded</td><td><code>in_progress</code></td><td>The effect exists</td><td>Runs the effect again</td><td>Reconcile by key before doing anything</td></tr><tr><td>After both, before the acknowledgement</td><td><code>succeeded</code></td><td>The effect exists</td><td>Reads the stored outcome</td><td>Acknowledge again</td></tr></tbody></table></div>
+<p><strong>Claim-first and effect-first trade one window for another.</strong> Claim-first optimises for the third row and creates the second; effect-first does the reverse. Neither ordering is universally right. The design has two phases, and the state between them must be observed, expired, and repaired.</p>
+<p><strong>The record has to store the outcome, not just the fact that work started.</strong></p>
+<div class="code-widget"><div class="lang-tabs"><button class="lang-tab active" data-lang="sql">SQL</button><button class="lang-tab" data-lang="typescript">TypeScript</button><button class="lang-tab" data-lang="bash">Bash</button></div><div class="panels-stack"><div class="lang-panel active" data-panel="sql"><pre><code class="language-sql">CREATE TABLE processed (
+  key TEXT PRIMARY KEY,
+  status TEXT NOT NULL,           -- in_progress | succeeded | failed_permanent | unknown
+  lease_expires_at INTEGER,
+  external_ref TEXT,              -- the provider's id, for reconciliation
+  result TEXT,                    -- the stored outcome to replay
+  attempt INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);</code></pre></div><div class="lang-panel" data-panel="typescript"><pre><code class="language-typescript">// The claim decides; the handler never trusts its own memory.
+const claim = await env.DB.prepare(
+  `INSERT INTO processed (key, status, lease_expires_at, updated_at)
+   VALUES (?, 'in_progress', ?, ?)
+   ON CONFLICT(key) DO NOTHING`
+).bind(key, Date.now() + LEASE_MS, Date.now()).run();
+
+if (claim.meta.changes === 0) {
+  const row = await env.DB.prepare(
+    "SELECT status, lease_expires_at, result FROM processed WHERE key = ?"
+  ).bind(key).first();
+
+  if (row?.status === "succeeded") return row.result;   // replay the stored outcome
+  if (row?.status === "in_progress" &amp;&amp; row.lease_expires_at &gt; Date.now()) {
+    throw new Error("lease live");                       // retry later, do not run twice
+  }
+  return reconcile(env, key);                            // stale: unknown, not failed
+}
+
+await runEffect(env, key);</code></pre></div><div class="lang-panel" data-panel="bash"><pre><code class="language-bash"># Local D1 state persists across restarts, so the same order id is a real duplicate.
+npx wrangler dev
+curl -sS -X POST http://localhost:8787/orders \
+  -H 'content-type: application/json' -d '{"orderId":"1042"}'</code></pre></div></div></div>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-triangle-exclamation me-2"></i>The dangerous state is not the duplicate</h4>
+<p>A duplicate is visible; an <code>in_progress</code> row that never resolves is silent. A stale claim is an <em>unknown</em> outcome, not a failure, and must be reconciled before the effect runs again.</p>
+</div>
+<p><strong>The mechanisms are not interchangeable.</strong></p>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Mechanism</th><th>Atomic claim</th><th>Survives a handler crash</th><th>Window you control</th><th>Duplicate it prevents</th><th>Residual failure</th></tr></thead><tbody><tr><td>Workers KV flag</td><td>No. Eventually consistent, no atomic read-modify-write, negative lookups cached (<a href="https://developers.cloudflare.com/kv/concepts/how-kv-works/">How KV works</a>)</td><td>Yes, but reads can be stale for 60 seconds or more</td><td>TTL, not immediate</td><td>Almost none</td><td>Two isolates both read "absent" and proceed</td></tr><tr><td>D1 row with <code>UNIQUE(key)</code></td><td>Yes, on the primary database</td><td>Yes</td><td>Until you delete the row; archive deliberately</td><td>Concurrent duplicates and retry duplicates</td><td>Crash after claim leaves work unfinished until reconciliation</td></tr><tr><td>Durable Object per key</td><td>Yes. Single-threaded instance, transactional SQLite storage, input and output gates (<a href="https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/">Rules of Durable Objects</a>)</td><td>Yes</td><td>Until storage is deleted</td><td>Concurrent duplicates, interleaving, and claim races</td><td>Same unfinished-work window; per-object throughput ceiling</td></tr><tr><td>Provider idempotency key</td><td>Provider-side, outside your control</td><td>Yes, provider-owned</td><td>Provider's published window; verify per provider</td><td>Retried external calls inside that window</td><td>Window shorter than your retry or replay horizon; timeout still ambiguous</td></tr><tr><td>Queue or stream deduplication</td><td>Not offered</td><td>n/a</td><td>Message or record retention only</td><td>Nothing</td><td>Every redelivery re-runs the handler</td></tr></tbody></table></div>
+<p>Figure 3 shows the record as a state machine, including the loop most designs omit.</p>
+<div class="mermaid-container"><div class="mermaid-label">A Durable Idempotency Record Has Its Own Failure Modes</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+stateDiagram-v2
+    [*] --> Absent
+    Absent --> InProgress: unique claim wins
+    Absent --> Duplicate: claim conflicts
+    Duplicate --> Succeeded: read stored outcome
+    InProgress --> Succeeded: effect confirmed
+    InProgress --> Unknown: effect sent, no response
+    InProgress --> InProgress: crash before effect, lease expires
+    Unknown --> Succeeded: reconcile finds the effect
+    Unknown --> InProgress: reconcile proves it absent
+    InProgress --> FailedPermanent: non-retryable rejection
+    Succeeded --> [*]
+    FailedPermanent --> [*]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class InProgress primary
+    class Absent secondary
+    class Duplicate,Unknown warn
+    class Succeeded ok
+    class FailedPermanent danger
+</pre></div>
+<p><strong>D1 is the cheapest record to reason about.</strong> One unique constraint plus the changed-row count tells you whether you won the claim, and the primary writer enforces it. A batch runs statements sequentially and non-concurrently, so the claim and the business row can commit together (<a href="https://developers.cloudflare.com/d1/worker-api/d1-database/">D1 Database API</a>). When the claim and the business state must be one atomic unit across many writes, a Durable Object is stronger: one instance per key, one SQLite database, and writes without an intervening await coalesce into a transaction.</p>
+<p><strong>The plan boundary is part of the design.</strong></p>
+<ul><li><strong>Queues</strong> is on Free and Paid, but retention differs: 24 hours and non-configurable on Free, four days by default and up to 14 on Paid (<a href="https://developers.cloudflare.com/queues/platform/pricing/">Queues pricing</a>).</li><li><strong>K2</strong> is Workers Paid only, in public beta at writing, with 10 GB per account and 20 streams (<a href="https://developers.cloudflare.com/k2/platform/limits/">K2 limits</a>). Do not design a free-plan architecture around it.</li><li><strong>Durable Objects</strong> are on both plans, but Free offers only SQLite (<a href="https://developers.cloudflare.com/durable-objects/platform/limits/">Durable Objects limits</a>).</li><li><strong>Workflows</strong> gives durable steps with retries (five by default, exponential, 10-minute timeout) and rollback handlers, but the documented model is still at-least-once execution of the step body (<a href="https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/">Sleeping and retrying</a>).</li></ul>
+<h2 id="queue-redelivery-and-stream-replay-differ">Queue Redelivery and Stream Replay Differ</h2>
+<div class="highlight-box amber">
+<h4 class="highlight-title"><i class="fas fa-rotate-left me-2"></i>Replay is not a reset button</h4>
+<p>Replay is not a reset button and it is not free. A K2 subscription cannot be rewound in place; you create a new subscription, and it reads whatever retention has not yet deleted. Any handler attached to it must already be idempotent, because replay deliberately re-delivers records that were previously processed successfully.</p>
+</div>
+<p><strong>A queue is work sharing; a stream is retained history.</strong> The words sound interchangeable in planning meetings and are not.</p>
+<div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Question</th><th>Queues</th><th>K2</th></tr></thead><tbody><tr><td>What is a message?</td><td>A unit of work, deleted on acknowledgement</td><td>A record in a retained history</td></tr><tr><td>Who reads it?</td><td>One consumer configuration per queue, many concurrent invocations</td><td>Every subscription reads every record, up to 128 workers holding leases</td></tr><tr><td>What does acknowledgement do?</td><td>Deletes the message; no offset to rewind</td><td>Advances a cursor; records stay until retention ends</td></tr><tr><td>When does delivery repeat?</td><td>Failure-driven: a failed batch retries, then the DLQ</td><td>Consumer-driven: a nack, an expired lease, or a new subscription at an earlier position</td></tr><tr><td>What bounds it?</td><td>Retry limit (three by default), dead-letter queue, retention (24 hours Free, up to 14 days Paid)</td><td>Retention only (one hour to 30 days, seven days by default)</td></tr><tr><td>What must the handler assume?</td><td>At-least-once, and a batch retries together</td><td>At-least-once, over history that can be replayed</td></tr></tbody></table></div>
+<p><strong>In Queues, a message exists to be processed once and removed.</strong> A batch retries as a batch unless messages were explicitly acknowledged, and a consumer past its wall-clock budget cannot acknowledge, so its batch becomes eligible again. Once deleted there is no offset to rewind.</p>
+<p><strong>In K2, consuming deletes nothing.</strong> A new subscription created at the earliest position can read history that predates it, and each batch is leased for five minutes, then acknowledged or released as a batch.</p>
+<p><strong>These are documented defaults; confirm the current values before sizing a design.</strong> Queue retry behaviour is specified under <a href="https://developers.cloudflare.com/queues/configuration/batching-retries/">batching, retries and delays</a>; K2 retention and subscription configuration under <a href="https://developers.cloudflare.com/k2/configuration/">K2 configuration</a>.</p>
+<p>Figure 4 puts them side by side. The queue's acknowledgement removes the message; the stream's advances a cursor, and three readers can sit at three positions over the same records.</p>
+<div class="text-center my-4"><svg viewBox="0 0 900 430" width="100%" role="img" aria-labelledby="fig4-title fig4-desc" xmlns="http://www.w3.org/2000/svg" id="svg-4230a2d02a">
+  <title id="fig4-title">Queue redelivery compared with stream replay</title>
+  <desc id="fig4-desc">On the left, a queue holds messages for one consumer configuration; acknowledgement deletes a message, and failed delivery retries or moves to a dead-letter queue. On the right, a stream retains records for a retention period and three independent subscriptions read the same records at different positions, so a new subscription can replay history.</desc>
+  <rect x="0" y="0" width="900" height="430" rx="10" fill="#f8f9fa"/>
+  <defs>
+    <marker id="fig4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#16476A"/>
+    </marker>
+  </defs>
+  <style>
+#svg-4230a2d02a text {fill:#132440;paint-order:stroke;stroke:#f8f9fa;stroke-width:1.5px;stroke-linejoin:round;font-family:system-ui,sans-serif;font-size:12px}
+#svg-4230a2d02a .t {font-size:14px;font-weight:600;fill:#132440}
+#svg-4230a2d02a .h {font-size:13px;font-weight:600;fill:#16476A}
+#svg-4230a2d02a .box {fill:#16476A;fill-opacity:0.21;stroke:#16476A;stroke-width:1.5}
+#svg-4230a2d02a .zone {fill:#16476A;fill-opacity:0.17;stroke:#132440;stroke-dasharray:6 4}
+#svg-4230a2d02a .flow {fill:none;stroke:#16476A;stroke-width:1.5}
+#svg-4230a2d02a .back {fill:none;stroke:#c4873b;stroke-dasharray:5 4}
+#svg-4230a2d02a .c-healthy {fill:#3B9797;fill-opacity:0.26;stroke:#3B9797}
+#svg-4230a2d02a .c-neutral {fill:#16476A;fill-opacity:0.22;stroke:#16476A}
+#svg-4230a2d02a .c-caution {fill:#c4873b;fill-opacity:0.27;stroke:#c4873b}
+#svg-4230a2d02a .c-authority {fill:#16476A;fill-opacity:0.24;stroke:#16476A}
+#svg-4230a2d02a .c-optional {fill:#16476A;fill-opacity:0.26;stroke:#16476A}
+#svg-4230a2d02a .zone.c-healthy {fill-opacity:0.21}
+#svg-4230a2d02a .zone.c-neutral {fill-opacity:0.17}
+#svg-4230a2d02a .zone.c-caution {fill-opacity:0.22}
+#svg-4230a2d02a .zone.c-authority {fill-opacity:0.19}
+#svg-4230a2d02a .zone.c-optional {fill-opacity:0.19}
+#svg-4230a2d02a #fig4-arrow path {fill:#16476A}
+  </style>
+  <text class="t" x="16" y="26">Same word, different lifetime</text>
+
+  <rect class="zone c-neutral" x="12" y="44" width="410" height="280" rx="8"/>
+  <text class="h" x="26" y="68">Queue: work sharing</text>
+  <rect class="box c-neutral" x="26" y="84" width="90" height="34" rx="4"/>
+  <text x="44" y="106">M1 order</text>
+  <rect class="box c-neutral" x="126" y="84" width="90" height="34" rx="4"/>
+  <text x="144" y="106">M2 order</text>
+  <rect class="box c-neutral" x="226" y="84" width="90" height="34" rx="4"/>
+  <text x="244" y="106">M3 order</text>
+  <rect class="box c-neutral" x="26" y="152" width="290" height="70" rx="4"/>
+  <text x="40" y="174">One consumer configuration</text>
+  <text x="40" y="194">many concurrent invocations</text>
+  <text x="40" y="212">a batch retries together</text>
+  <line class="flow" x1="160" y1="118" x2="160" y2="150" marker-end="url(#fig4-arrow)"/>
+  <text x="172" y="140">deliver</text>
+  <line class="back" x1="60" y1="150" x2="60" y2="120" marker-end="url(#fig4-arrow)"/>
+  <text x="70" y="142">retry</text>
+  <rect class="box c-authority" x="336" y="152" width="74" height="70" rx="4"/>
+  <text x="346" y="176">ack</text>
+  <text x="346" y="196">deletes</text>
+  <text x="346" y="214">message</text>
+  <line class="flow" x1="316" y1="187" x2="334" y2="187" marker-end="url(#fig4-arrow)"/>
+  <rect class="box c-caution" x="26" y="238" width="384" height="66" rx="4"/>
+  <text x="40" y="260">No rewind after acknowledgement.</text>
+  <text x="40" y="280">Failure path: retry, then dead-letter queue.</text>
+
+  <rect class="zone c-healthy" x="444" y="44" width="444" height="280" rx="8"/>
+  <text class="h" x="458" y="68">Stream: retained history</text>
+  <rect class="box c-healthy" x="458" y="84" width="416" height="54" rx="4"/>
+  <text x="470" y="104">R1</text>
+  <text x="516" y="104">R2</text>
+  <text x="562" y="104">R3</text>
+  <text x="608" y="104">R4</text>
+  <text x="654" y="104">R5</text>
+  <text x="700" y="104">R6</text>
+  <text x="470" y="126">retained for 1 hour to 30 days, default 7 days</text>
+  <rect class="box c-healthy" x="458" y="152" width="128" height="58" rx="4"/>
+  <text x="468" y="172">Subscription A</text>
+  <text x="468" y="192">position: R6</text>
+  <rect class="box c-healthy" x="596" y="152" width="128" height="58" rx="4"/>
+  <text x="606" y="172">Subscription B</text>
+  <text x="606" y="192">position: R4</text>
+  <rect class="box c-optional" x="734" y="152" width="140" height="58" rx="4"/>
+  <text x="744" y="172">Subscription C</text>
+  <text x="744" y="192">new: start earliest</text>
+  <line class="flow" x1="522" y1="140" x2="522" y2="150" marker-end="url(#fig4-arrow)"/>
+  <line class="flow" x1="660" y1="140" x2="660" y2="150" marker-end="url(#fig4-arrow)"/>
+  <line class="flow" x1="804" y1="138" x2="804" y2="150" marker-end="url(#fig4-arrow)"/>
+  <rect class="box c-healthy" x="458" y="224" width="416" height="80" rx="4"/>
+  <text x="470" y="246">Ack advances a cursor; records remain.</text>
+  <text x="470" y="266">Every subscription sees every record.</text>
+  <text x="470" y="286">Replay = new subscription over retained records.</text>
+
+  <rect class="box c-authority" x="12" y="340" width="876" height="74" rx="8"/>
+  <text class="t" x="26" y="364">Neither mechanism deduplicates. Both deliver at least once.</text>
+  <text x="26" y="386">Queue redelivery repeats a failed unit of work. Stream replay re-runs history on purpose.</text>
+  <text x="26" y="404">The second is more dangerous because it is deliberate, larger, and often run against production handlers.</text>
+</svg></div>
+<p>Consider a composite scenario. A team ships an order-events stream. The first subscription feeds fulfilment. Six months later a second feeds a search index, its handler copied from the queue consumer that emails shipping notices. A quarter later the index drifts, so an engineer creates a third subscription with <code>start_at: earliest</code>. The rebuild works, and re-sends every retained shipping notice. The stream did nothing wrong; the handler had a non-idempotent branch nobody tested under replay, because normally it ran once.</p>
+<p>The rule follows: <strong>replay tests your idempotency harder than production ever will</strong>, deliberately. Before creating a replay subscription, ask what every branch does when the record is old, already reflected downstream, or addressed to a customer who has since cancelled.</p>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-eye-slash me-2"></i>Gaps are silent</h4>
+<p>K2 deletes records when retention ends whether or not a subscription read them, and inserts no marker where they used to be (<a href="https://developers.cloudflare.com/k2/reference/delivery-guarantees/">K2 delivery guarantees</a>). A consumer behind by more than the retention period gets the next record and continues without error. Monitor position against the oldest retained record, alert before the gap, and keep retention longer than the longest outage you will tolerate.</p>
+</div>
+<p>Ordering is the third assumption. Queues does not promise publish order. K2 does not promise order across workers sharing a subscription, and redelivery can put older records behind newer ones. If two events for one entity must apply in order, route that key to one consumer or Durable Object, or reject backwards transitions using a version. Deduplication removes repeats, not inversions.</p>
+<p>Choose Queues for units of work that disappear after success; choose K2 for history that several readers must be able to replay.</p>
+<h2 id="external-side-effects-need-reconciliation">External Side Effects Need Reconciliation</h2>
+<p>Inside one database, a transaction can make "record the decision" and "record the intent to act" atomic. Across a database and a payment provider, no transaction exists. Retries, queues, and workflow engines do not solve this dual-write problem. One write must be the source of truth, the other a repeatable projection of it.</p>
+<p><strong>The transactional outbox is the standard shape.</strong> In the same atomic unit as the business change, write an outbox row holding the key and the payload. A relay then reads unsent rows and calls the provider with that key.</p>
+<div class="code-widget"><div class="lang-tabs"><button class="lang-tab active" data-lang="sql">SQL</button><button class="lang-tab" data-lang="typescript">TypeScript</button><button class="lang-tab" data-lang="bash">Bash</button></div><div class="panels-stack"><div class="lang-panel active" data-panel="sql"><pre><code class="language-sql">-- D1 batch(): the business change and the outbox row commit, or neither does.
+UPDATE orders SET status = 'paid' WHERE id = 1042 AND status = 'pending';
+INSERT INTO outbox (key, payload, status, attempt)
+VALUES ('order:1042:capture', ?, 'pending', 0);</code></pre></div><div class="lang-panel" data-panel="typescript"><pre><code class="language-typescript">// The relay may run many times; the key never changes.
+try {
+  const res = await fetch(env.PROVIDER_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": row.key },
+    body: row.payload,
+  });
+  if (res.ok) await settle(env, row.key, await res.json());
+  else await classify(env, row.key, res.status); // 5xx retries, 4xx is permanent
+} catch {
+  // No answer. The provider may already have applied the effect.
+  await markUnknown(env, row.key);
+}</code></pre></div><div class="lang-panel" data-panel="bash"><pre><code class="language-bash">npx wrangler dev
+# The relay is safe to re-run: every attempt carries the same key.
+curl -sS -X POST http://localhost:8787/outbox/relay</code></pre></div></div></div>
+<p><strong>A crash retries the relay; a timeout records an unknown outcome.</strong> A later job asks the provider what happened, using the stored key or reference.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-link me-2"></i>Unknown is a real state</h4>
+<p>A timeout after the request was sent is ambiguous: the provider may have applied the effect and failed to answer. Retrying is safe only if the provider honours the key; otherwise, query before resending.</p>
+</div>
+<p>Figure 5 contrasts the two failure paths. The upper lane commits, calls, crashes, and retries blind. The lower lane commits an outbox row and a key, calls, gets no answer, and reconciles.</p>
+<div class="text-center my-4"><svg viewBox="0 0 900 430" width="100%" role="img" aria-labelledby="fig5-title fig5-desc" xmlns="http://www.w3.org/2000/svg" id="svg-3fa163bfb8">
+  <title id="fig5-title">Blind retry compared with keyed reconciliation</title>
+  <desc id="fig5-desc">The upper path writes business state, calls an external provider, crashes before recording the result, and retries the call, producing two effects. The lower path writes business state and an outbox row with an idempotency key in one transaction, calls the provider, records an unknown outcome on timeout, then queries the provider by key before deciding whether to resend.</desc>
+  <rect x="0" y="0" width="900" height="430" rx="10" fill="#f8f9fa"/>
+  <defs>
+    <marker id="fig5-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#16476A"/>
+    </marker>
+  </defs>
+  <style>
+#svg-3fa163bfb8 text {fill:#132440;paint-order:stroke;stroke:#f8f9fa;stroke-width:1.5px;stroke-linejoin:round;font-family:system-ui,sans-serif;font-size:12px}
+#svg-3fa163bfb8 .t {font-size:14px;font-weight:600;fill:#132440}
+#svg-3fa163bfb8 .h {font-size:12px;font-weight:600;fill:#16476A}
+#svg-3fa163bfb8 .h-bad {fill:#BF092F}
+#svg-3fa163bfb8 .h-good {fill:#3B9797}
+#svg-3fa163bfb8 .box {fill:#16476A;fill-opacity:0.21;stroke:#16476A;stroke-width:1.5}
+#svg-3fa163bfb8 .bad {fill:#BF092F;fill-opacity:0.24;stroke:#BF092F;stroke-width:2;stroke-dasharray:4 3}
+#svg-3fa163bfb8 .flow {fill:none;stroke:#16476A;stroke-width:1.5}
+#svg-3fa163bfb8 .back {fill:none;stroke:#c4873b;stroke-dasharray:5 4}
+#svg-3fa163bfb8 .flow-bad {stroke:#BF092F}
+#svg-3fa163bfb8 .flow-good {stroke:#3B9797}
+#svg-3fa163bfb8 .c-healthy {fill:#3B9797;fill-opacity:0.26;stroke:#3B9797}
+#svg-3fa163bfb8 .c-neutral {fill:#16476A;fill-opacity:0.22;stroke:#16476A}
+#svg-3fa163bfb8 .c-caution {fill:#c4873b;fill-opacity:0.27;stroke:#c4873b}
+#svg-3fa163bfb8 .c-authority {fill:#16476A;fill-opacity:0.24;stroke:#16476A}
+#svg-3fa163bfb8 #fig5-arrow path {fill:#16476A}
+  </style>
+  <text class="t" x="16" y="26">Two ways to cross the same gap</text>
+
+  <text class="h h-bad" x="16" y="56">Blind retry</text>
+  <rect class="box c-neutral" x="16" y="68" width="150" height="62" rx="4"/>
+  <text x="26" y="90">1. Write order</text>
+  <text x="26" y="108">status = paid</text>
+  <rect class="box c-caution" x="190" y="68" width="150" height="62" rx="4"/>
+  <text x="200" y="90">2. Call provider</text>
+  <text x="200" y="108">no idempotency key</text>
+  <rect class="bad" x="364" y="68" width="150" height="62" rx="4"/>
+  <text x="374" y="90">3. Provider applies</text>
+  <text x="374" y="108">then the caller crashes</text>
+  <rect class="bad" x="538" y="68" width="150" height="62" rx="4"/>
+  <text x="548" y="90">4. Retry the call</text>
+  <text x="548" y="108">no record of attempt 1</text>
+  <rect class="bad" x="712" y="68" width="172" height="62" rx="4"/>
+  <text x="722" y="90">5. Second charge</text>
+  <text x="722" y="108">two effects, one intent</text>
+  <line class="flow flow-bad" x1="166" y1="99" x2="188" y2="99" marker-end="url(#fig5-arrow)"/>
+  <line class="flow flow-bad" x1="340" y1="99" x2="362" y2="99" marker-end="url(#fig5-arrow)"/>
+  <line class="flow flow-bad" x1="514" y1="99" x2="536" y2="99" marker-end="url(#fig5-arrow)"/>
+  <line class="flow flow-bad" x1="688" y1="99" x2="710" y2="99" marker-end="url(#fig5-arrow)"/>
+
+  <text class="h h-good" x="16" y="180">Keyed outbox and reconciliation</text>
+  <rect class="box c-healthy" x="16" y="192" width="150" height="70" rx="4"/>
+  <text x="26" y="214">1. One transaction</text>
+  <text x="26" y="232">order + outbox row</text>
+  <text x="26" y="250">key = order:1042</text>
+  <rect class="box c-healthy" x="190" y="192" width="150" height="70" rx="4"/>
+  <text x="200" y="214">2. Relay calls</text>
+  <text x="200" y="232">with the same key</text>
+  <text x="200" y="250">on every attempt</text>
+  <rect class="box c-caution" x="364" y="192" width="150" height="70" rx="4"/>
+  <text x="374" y="214">3. Timeout</text>
+  <text x="374" y="232">outcome unknown</text>
+  <text x="374" y="250">not "failed"</text>
+  <rect class="box c-healthy" x="538" y="192" width="150" height="70" rx="4"/>
+  <text x="548" y="214">4. Query by key</text>
+  <text x="548" y="232">or provider reference</text>
+  <text x="548" y="250">read the truth</text>
+  <rect class="box c-healthy" x="712" y="192" width="172" height="70" rx="4"/>
+  <text x="722" y="214">5. Settle</text>
+  <text x="722" y="232">mark succeeded, or</text>
+  <text x="722" y="250">resend if absent</text>
+  <line class="flow flow-good" x1="166" y1="227" x2="188" y2="227" marker-end="url(#fig5-arrow)"/>
+  <line class="flow flow-good" x1="340" y1="227" x2="362" y2="227" marker-end="url(#fig5-arrow)"/>
+  <line class="flow flow-good" x1="514" y1="227" x2="536" y2="227" marker-end="url(#fig5-arrow)"/>
+  <line class="flow flow-good" x1="688" y1="227" x2="710" y2="227" marker-end="url(#fig5-arrow)"/>
+  <line class="back" x1="624" y1="262" x2="624" y2="280" marker-end="url(#fig5-arrow)"/>
+  <text x="634" y="278">one effect survives</text>
+
+  <rect class="box c-authority" x="16" y="316" width="868" height="98" rx="8"/>
+  <text x="30" y="340">The upper path is not fixed by a longer deduplication window. The window only helps if the effect</text>
+  <text x="30" y="360">was recorded, and the crash happened before the record existed.</text>
+  <text x="30" y="384">Reconciliation is the only mechanism that can resolve an effect whose outcome you never observed.</text>
+  <text x="30" y="404">Budget for it as a permanent component, not as an incident response.</text>
+</svg></div>
+<p>Reconciliation has costs that are usually underestimated:</p>
+<ul><li><strong>It needs a queryable identifier.</strong> Store the provider reference when you receive it, and derive the key deterministically. <code>Date.now()</code> cannot be recomputed.</li><li><strong>It needs a horizon longer than your worst retry.</strong> If the provider forgets the key and your DLQ drains a week later, the replay duplicates.</li><li><strong>It needs a stop rule.</strong> A job that retries forever is a slow denial of service. Route permanent failures to a queue with an owner.</li><li><strong>It needs privacy discipline.</strong> Full provider responses copy personal data elsewhere. Keep the minimum, and expire it.</li></ul>
+<p>There is a simpler variant for local state. When the effect is a state transition in your own database, you may not need a key table: <code>UPDATE orders SET status = 'shipped' WHERE id = ? AND status = 'paid'</code> changes zero rows on the second run, so the affected-row count is the decision. This works when the event carries the target state. It does not work when the effect leaves your database.</p>
+<h2 id="walk-through-a-crash-between-commit-and-acknowledgment">Walk Through a Crash Between Commit and Acknowledgment</h2>
+<p>The exercise starts at window 4 from the second section: the effect is committed, the acknowledgement never arrives, and the message is delivered again. It uses Wrangler's local Queues and D1 emulation, so no Cloudflare account, domain, or paid plan is required. A hosted variant is optional and not part of the pass criteria.</p>
+<div class="code-widget"><div class="lang-tabs"><button class="lang-tab active" data-lang="sql">SQL</button><button class="lang-tab" data-lang="typescript">TypeScript</button><button class="lang-tab" data-lang="bash">Bash</button></div><div class="panels-stack"><div class="lang-panel active" data-panel="sql"><pre><code class="language-sql">-- The second business effect surfaces as a primary-key violation.
+CREATE TABLE effects (
+  effect_id TEXT PRIMARY KEY,   -- the idempotency key itself
+  key TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);</code></pre></div><div class="lang-panel" data-panel="typescript"><pre><code class="language-typescript">// The crash switch stops the same handler at a chosen point.
+const crashAt = env.CRASH_AFTER; // "after_claim" | "after_effect" | undefined</code></pre></div><div class="lang-panel" data-panel="bash"><pre><code class="language-bash"># Persistent local state, so attempts outlive a restart.
+npx wrangler dev --persist-to .wrangler/state
+curl -sS -X POST http://localhost:8787/orders \
+  -H 'content-type: application/json' -d '{"orderId":"1043"}'</code></pre></div></div></div>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Guided exercise</span></div><h4>Walk Through a Crash Between Commit and Acknowledgment</h4><p><strong>Execution status: design-only. Not executed.</strong> Documentation was re-checked on 2026-11-05. No local or hosted run occurred, no Wrangler version was tested, and no retry timing or duplicate rate is measured. Expected observations are acceptance criteria, not results.</p>
+<p><strong>Prerequisites and plan requirements.</strong> Node.js 22 LTS, npm, and a terminal. Install Wrangler at run time and record the version; local Queues requires 3.1.0 or later (<a href="https://developers.cloudflare.com/queues/configuration/local-development/">Queues local development</a>). No Cloudflare account is needed locally. The hosted variant needs a plan that can create a queue and a D1 database, and must use an invented order id and a test provider.</p>
+<p><strong>Minimal setup.</strong> One Worker with a D1 binding, a queue producer, and a consumer configured for one message per batch and three retries, with a dead-letter queue. The widget above shows the effect table, the crash switch, and the local run.</p>
+<p><strong>The claim is one statement, and one changed row means you own it.</strong> The effect is a local stand-in: an insert keyed by the idempotency key, so a second business effect appears as a primary-key violation rather than a silent duplicate. In production, that insert is the provider call.</p>
+<ol><li><strong>Send 1042 once.</strong> One processed row marked <code>succeeded</code>, one effects row, acknowledged.</li><li><strong>Re-send the identical message.</strong> Zero rows changed on the claim, the stored status <code>succeeded</code> is replayed, still one effect row, acknowledged without work.</li><li><strong>Crash after the claim, then send 1043.</strong> One <code>in_progress</code> row, zero effects, and a redelivery. The retry defers on a live lease or reconciles on a stale one.</li><li><strong>Crash after the effect, then send 1044.</strong> One <code>in_progress</code> row, one effect, and a redelivery. The retry must find the effect and complete the record rather than insert again.</li><li><strong>Remove the conflict clause from the effect insert, then repeat step 4.</strong> A primary-key failure, proving the table enforces uniqueness, not the handler's memory.</li><li><strong>Push the lease expiry into the past by direct SQL, then re-send.</strong> The reconciliation branch reads the effects table, finds the effect, and marks the record <code>succeeded</code>.</li><li><strong>Throw a non-retryable error and inspect the dead-letter queue.</strong> The message leaves the main queue after its retry budget, and the processed row is still <code>in_progress</code>.</li></ol>
+<p><strong>Expected observations.</strong> At least one duplicate delivery and zero duplicate effects; effect rows must equal distinct order ids.</p>
+<p><strong>Failure checks.</strong></p>
+<ul><li>Two effects for one key means deduplication ran after the effect.</li><li>Zero effects with a succeeded status means completion was recorded without the work.</li><li>A row stuck in progress means reconciliation is missing; endless retries of a permanent rejection means the stop rule is.</li><li>A run where the queue never redelivered means the crash switch did not fire.</li></ul>
+<p><strong>Cost dimensions.</strong> The local run is free apart from 45 to 90 minutes. The hosted variant incurs Queues operations (one write, one read, one delete per message, plus a read per retry), D1 rows read and written, and Worker requests. At a handful of messages the cost is negligible; operation counts scale with retries.</p>
+<p><strong>Cleanup.</strong> Stop the dev server, delete the local state directory and test tables. On the hosted variant, delete the queue, DLQ, D1 database, and Worker, then confirm the queue rejects sends. Discard the invented order ids.</p></div>
+<h2 id="demonstrate-recovery-with-a-recorded-event-history">Demonstrate Recovery With a Recorded Event History</h2>
+<p><strong>Planned exercise: execution not yet performed.</strong> Documentation was verified on 2026-11-05. No local or hosted run occurred, no Wrangler, Workers, D1, Queues, or K2 version was tested, and no recovery time, duplicate rate, or cost is measured. Planning baseline: 2026-11-02.</p>
+<p>The drill adds an append-only <code>attempts(event_id, attempt, worker, started_at, ended_at, outcome, reason)</code> table, one row per invocation including suppressed ones, then runs three phases.</p>
+<p><strong>Phase 1, duplicate injection.</strong> Deliver 50 invented events twice with the same key. Pass: 50 effect rows and 100 attempt rows, each suppression labelled <code>already_succeeded</code>, <code>lease_live</code>, or a reconciliation hit.</p>
+<p><strong>Phase 2, crash injection.</strong> For 10 events, crash after the claim and before the effect. Pass: every event reaches a terminal state through reconciliation, at most one effect row, and none is <code>succeeded</code> with zero effects. This phase catches silent loss.</p>
+<p><strong>Phase 3, replay.</strong> Produce 200 events into a short-retention K2 stream, consume through one subscription, then create a second with <code>start_at: earliest</code> and run the same handler over history. Pass: the projection hash is identical and the effect count unchanged. A replay that creates 200 new effects has failed.</p>
+<p><strong>Pass evidence.</strong> Keep the attempt log, both tables, the subscription id and start position, and the projection hash. A candidate passes when effect count equals distinct intent count; every duplicate has a suppression reason; every <code>succeeded</code> record has an effect or reference; every crashed claim reaches a terminal state; and replay changes the projection only by intended recomputation.</p>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-triangle-exclamation me-2"></i>Any one of these fails the run</h4>
+<ul><li>Two effects for one intent.</li><li>A <code>succeeded</code> record with no effect.</li><li>An <code>in_progress</code> record older than the reconciliation interval.</li><li>A replay that re-sends notifications, re-charges cards, or increments counters.</li><li>A consumer position behind the oldest retained record.</li></ul>
+</div>
+<p><strong>Self-check, with explanations.</strong></p>
+<p><em>If delivery is at-least-once, can a consumer be exactly-once?</em> Not in delivery. It can be exactly-once in <em>effect</em>: the handler runs many times, but a durable claim and stored outcome change the world once. That guarantee is only as strong as the effect's own idempotency, so a provider call still needs its own key or a reconciliation query.</p>
+<p><em>Why is a KV flag the wrong deduplication record?</em> KV is eventually consistent, may serve a stale value for 60 seconds or more elsewhere, caches negative lookups, and documents no atomic read-modify-write (<a href="https://developers.cloudflare.com/kv/concepts/how-kv-works/">How KV works</a>). Two isolates can both read "no key" and proceed. It is a cache for a key claimed elsewhere, not the boundary that decides.</p>
+<p><em>Why does a longer deduplication window not fix a crash between commit and acknowledgement?</em> The window helps only when the record exists. Window 2 is a crash <em>before</em> the effect with the record written; a longer window makes that state persist longer. Only expiry plus reconciliation distinguishes "never happened" from "happened but unrecorded".</p>
+<p><strong>Unresolved limitations.</strong> Every threshold above is a test criterion, not a measurement. Local Queues emulation mirrors production but not every timing or failure characteristic, and consumer concurrency is unsupported locally.</p>
+<p><strong>Plan and platform caveats are dated.</strong> K2 is public beta on Workers Paid only, with 10 GB per account and 20 streams at writing; billing is not enabled during beta, which will change. K2 subscriptions are immutable, so "rewind" means "create a new subscription at an earlier position"; verify no rewind API has been added.</p>
+<p><strong>Some behaviour was not tested.</strong> Provider idempotency windows vary. D1 read replication changes which replica serves a read, and the Sessions API is the documented route to sequential consistency. Retention, limits, and entitlements are dated to 2026-11-05 and must be re-checked before publication.</p>
+<p><strong>References</strong> (verified 2026-11-05):</p>
+<ul><li>Cloudflare Queues: https://developers.cloudflare.com/queues/</li><li>How Queues Works: https://developers.cloudflare.com/queues/reference/how-queues-works/</li><li>Queues limits and pricing: https://developers.cloudflare.com/queues/platform/limits/</li><li>Cloudflare K2: https://developers.cloudflare.com/k2/</li><li>K2 delivery guarantees: https://developers.cloudflare.com/k2/reference/delivery-guarantees/</li><li>K2 configuration: https://developers.cloudflare.com/k2/configuration/</li><li>K2 limits: https://developers.cloudflare.com/k2/platform/limits/</li><li>Choosing a data or storage product: https://developers.cloudflare.com/workers/platform/storage-options/</li><li>D1 Database API: https://developers.cloudflare.com/d1/worker-api/d1-database/</li><li>Durable Objects rules: https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/</li><li>Workers KV consistency: https://developers.cloudflare.com/kv/concepts/how-kv-works/</li><li>RFC 9110, HTTP semantics: https://www.rfc-editor.org/rfc/rfc9110.html</li></ul>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Run Durable Workflows and Scheduled Jobs</h5><p class="text-muted small mb-2">Make retries, state transitions, and recovery explicit</p><a href="workflows-cron-and-durable-orchestration.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">Build Relational Features With D1</h5><p class="text-muted small mb-2">Treat schema changes and query behavior as production decisions</p><a href="d1-schema-migrations-and-query-design.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">Choose Queues or K2 for Asynchronous Events</h5><p class="text-muted small mb-2">Separate units of work from replayable event streams</p><a href="queues-k2-and-event-processing.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-sql.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-clike.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-javascript.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-typescript.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/toolbar/prism-toolbar.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/copy-to-clipboard/prism-copy-to-clipboard.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

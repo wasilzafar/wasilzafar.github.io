@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/usb-dev/usb-dev-part05-tinyusb-deep-dive-tw.jpg" />
     <meta property="article:published_time" content="2026-03-31" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-11-18" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -199,7 +199,7 @@
                 <h1 class="display-4 fw-bold mb-3">USB Part 5: TinyUSB Deep Dive</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>March 31, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated November 18, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>22 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -370,8 +370,8 @@
 
                     <h3>Key Source Directories</h3>
 
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr><th>Directory</th><th>Contents</th><th>You Modify?</th></tr>
                         </thead>
                         <tbody>
@@ -386,7 +386,7 @@
                             <tr><td><code>tusb_config.h</code></td><td>Your configuration file — this is where all customisation lives</td><td>Yes — this is your primary config file</td></tr>
                             <tr><td><code>usb_descriptors.c</code></td><td>Your descriptor definitions (Device, Config, HID Report, etc.)</td><td>Yes — write your descriptors here</td></tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                     <div class="mermaid-container">
                         <span class="mermaid-label"><i class="fas fa-layer-group me-1"></i>TinyUSB Stack Architecture</span>
@@ -517,8 +517,8 @@ graph TD
 
                     <p>If you are using a supported MCU, you never need to touch the DCD layer. TinyUSB selects the correct <code>dcd_*.c</code> file automatically based on <code>CFG_TUSB_MCU</code>. However, understanding the DCD interface is essential if you are porting TinyUSB to an unsupported MCU. The DCD interface consists of these functions that you must implement:</p>
 
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr><th>Function</th><th>Purpose</th></tr>
                         </thead>
                         <tbody>
@@ -535,7 +535,7 @@ graph TD
                             <tr><td><code>dcd_edpt_stall()</code></td><td>Stall an endpoint</td></tr>
                             <tr><td><code>dcd_edpt_clear_stall()</code></td><td>Clear endpoint stall</td></tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                     <p>The DCD implementation calls <code>dcd_event_*()</code> functions to notify the core layer of hardware events — bus reset, SETUP packet received, transfer complete, SOF (Start of Frame). These events are enqueued into TinyUSB's internal event FIFO and processed by <code>tud_task()</code>.</p>
 
@@ -661,7 +661,7 @@ void cdc_task(void)
                         <li>Sets device state to <code>TUSB_DEVICE_STATE_UNATTACHED</code></li>
                     </ol>
 
-                    <div class="highlight-box highlight-crimson">
+                    <div class="highlight-box crimson">
                         <i class="fas fa-exclamation-triangle me-2"></i>
                         <strong>Common Mistake:</strong> Calling <code>tusb_init()</code> before enabling the USB peripheral clock in RCC. On STM32F4 this requires <code>__HAL_RCC_USB_OTG_FS_CLK_ENABLE()</code> before the TinyUSB call. The symptom is that the device never appears on the host — no enumeration starts. The DCD code silently initialises into a non-functional state when the peripheral clock is gated off.
                     </div>
@@ -690,10 +690,10 @@ void cdc_task(void)
                                 <li><code>DCD_EVENT_SOF</code> → fires the SOF callback (rarely used in device applications)</li>
                             </ul>
                         </li>
-                        <li>Returns after processing one event (or returns immediately if the queue is empty)</li>
+                        <li>Continues processing pending events until the queue is empty or the configured per-run event limit is reached</li>
                     </ol>
 
-                    <p>Critically, <code>tud_task()</code> processes <strong>one event per call</strong>. If events are queued faster than you call <code>tud_task()</code>, the event FIFO fills up and events are dropped. The FIFO depth is set by <code>CFG_TUSB_RHPORT_EVENT_QUEUE_SIZE</code> (default 16 in recent TinyUSB versions). For high-throughput applications, call <code>tud_task()</code> in a tight loop.</p>
+                    <p><code>tud_task()</code> processes pending USB device events from TinyUSB's event queue. Depending on configuration, one invocation can process multiple events, continuing until the queue is empty or the configured per-run limit is reached. Applications should invoke <code>tud_task()</code> regularly and avoid long blocking operations that delay USB event handling. When using an RTOS, the USB task can wait for events rather than continuously polling.</p>
 
                     <h3>Bare-Metal Super-Loop Pattern</h3>
 
@@ -705,9 +705,8 @@ int main(void)
 
     while (1)
     {
-        /* Call tud_task() as often as possible.
-           Each call processes at most one USB event from the queue.
-           For bulk data transfers, multiple calls per ms may be needed. */
+        /* Process pending USB events.
+           A call may handle multiple queued events. */
         tud_task();
 
         /* Application-level tasks — keep these non-blocking */
@@ -1177,8 +1176,8 @@ void mouse_task(void)
 
                     <p>STM32F7 and STM32H7 devices have <strong>DTCM (Data Tightly Coupled Memory)</strong> — a very fast zero-wait-state SRAM intended for performance-critical data. However, DTCMRAM is connected directly to the Cortex-M7 core, <em>not</em> to the AHB bus matrix. This means the USB DMA controller cannot access DTCMRAM. If TinyUSB's endpoint buffers land in DTCMRAM, USB transfers silently fail — the DMA writes to the buffer but the CPU reads zeros, or vice versa.</p>
 
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr><th>STM32 Family</th><th>USB-Capable SRAM</th><th>DMA-Incapable SRAM</th><th>Default Stack Location</th></tr>
                         </thead>
                         <tbody>
@@ -1188,7 +1187,7 @@ void mouse_task(void)
                             <tr><td>RP2040</td><td>All SRAM is DMA-capable</td><td>N/A</td><td>Safe</td></tr>
                             <tr><td>nRF52840</td><td>All RAM (0x20000000)</td><td>N/A</td><td>Safe</td></tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                     <h3>CFG_TUSB_MEM_SECTION and CFG_TUSB_MEM_ALIGN</h3>
 
@@ -1261,8 +1260,8 @@ static uint8_t usb_tx_buf[512];  /* DMA-safe TX scratch buffer */
 
                     <h3>Debug Levels</h3>
 
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr><th>CFG_TUSB_DEBUG</th><th>Output</th><th>Use When</th></tr>
                         </thead>
                         <tbody>
@@ -1282,7 +1281,7 @@ static uint8_t usb_tx_buf[512];  /* DMA-safe TX scratch buffer */
                                 <td>Debugging enumeration failures, investigating unexpected behaviour</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                     <h3>Configuring Debug Output</h3>
 
@@ -1362,8 +1361,8 @@ if (!tud_hid_ready()) {
 
                     <h3>Common Assert Failures and Their Causes</h3>
 
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr><th>Assert / Symptom</th><th>Root Cause</th><th>Fix</th></tr>
                         </thead>
                         <tbody>
@@ -1374,7 +1373,7 @@ if (!tud_hid_ready()) {
                             <tr><td>USB works on RP2040 but not STM32H7</td><td>Endpoint buffers in DTCMRAM (DMA-inaccessible)</td><td>Add CFG_TUSB_MEM_SECTION pointing to AXI SRAM</td></tr>
                             <tr><td>Sporadic corruption of received bulk data</td><td>Buffer not 4-byte aligned</td><td>Apply CFG_TUSB_MEM_ALIGN to all USB-facing buffers</td></tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                 </div>
 
@@ -1387,8 +1386,8 @@ if (!tud_hid_ready()) {
 
                     <p>When bringing up TinyUSB on a new STM32 target (or any new MCU), work through this checklist sequentially. Each step verifies the foundation for the next. Skipping steps leads to symptoms that masquerade as stack bugs but are actually hardware configuration issues.</p>
 
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr>
                                 <th>Step</th>
                                 <th>Action</th>
@@ -1458,7 +1457,7 @@ if (!tud_hid_ready()) {
                                 <td><code>tusb_config.h</code>, UART retarget</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                 </div>
 

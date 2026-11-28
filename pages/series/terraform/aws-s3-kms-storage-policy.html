@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Provision secure storage settings while keeping object data and destructive retention decisions separately owned." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, AWS, hashicorp/aws, S3 as Infrastructure" />
+    <meta property="og:title" content="S3 as Infrastructure: Bucket Ownership, Policies, Encryption and Data Lifecycle" />
+    <meta property="og:description" content="Provision secure storage settings while keeping object data and destructive retention decisions separately owned" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/aws-s3-kms-storage-policy.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/aws-s3-kms-storage-policy-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/aws-s3-kms-storage-policy-tw.jpg" />
+
+    <title>S3 as Infrastructure: Bucket Ownership, Policies, Encryption and Data Lifecycle - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/aws-s3-kms-storage-policy.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">S3 as Infrastructure: Bucket Ownership, Policies, Encryption and Data Lifecycle</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>24 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Provision secure storage settings while keeping object data and destructive retention decisions separately owned</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#separate-bucket-identity-from-its-configuration-resources" onclick="closeNav()">Separate Bucket Identity from Its Configuration Resources</a></li><li><a href="#trace-bucket-policy-iam-public-access-and-object-ownership" onclick="closeNav()">Trace Bucket Policy, IAM, Public Access and Object Ownership</a></li><li><a href="#choose-kms-and-retention-controls-for-the-actual-data-contract" onclick="closeNav()">Choose KMS and Retention Controls for the Actual Data Contract</a></li><li><a href="#assign-object-uploads-and-dataset-changes-to-a-data-workflow" onclick="closeNav()">Assign Object Uploads and Dataset Changes to a Data Workflow</a></li><li><a href="#rehearse-recovery-and-non-empty-bucket-cleanup" onclick="closeNav()">Rehearse Recovery and Non-Empty-Bucket Cleanup</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="separate-bucket-identity-from-its-configuration-resources">Separate Bucket Identity from Its Configuration Resources</h2>
+<p><strong>A bucket is one resource; its security posture is many.</strong> With Terraform 1.17.1 and provider 6.72.0 the bucket owns the name, region, tags and creation-time switches, while policy, ownership, public access, versioning, encryption and lifecycle each attach through a dedicated resource. That split separates a reviewable storage boundary from one opaque blob of settings.</p>
+<p><strong>The old inline arguments still exist, and that is the trap.</strong> ACL, policy, versioning, lifecycle and encryption fields survive on the bucket as deprecated arguments. Declaring one beside the dedicated resource gives two owners to one setting: the apply succeeds, and the next plan never settles.</p>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-code-branch me-2"></i>Inline and dedicated is two owners</h4>
+<p>A deprecated inline argument and its dedicated resource both write one remote setting. The apply succeeds and the plan never settles, because each owner keeps undoing the other. Pick the dedicated resource and remove the inline field in the same change.</p>
+</div>
+<p><strong>Identity is the name, and the name changes only by migration.</strong> Renaming a bucket forces a new resource, and the destroy half is blocked while objects exist. Put environment and purpose in the name at creation, then keep human labels in tags, which change for free.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-tag me-2"></i>The bucket name is identity</h4>
+<p>Renaming a bucket is a create-and-destroy, and the destroy waits while any object exists. Carry environment and purpose in the name from the first apply; put display labels in tags, where a change costs nothing.</p>
+</div>
+<p><strong>The name can now be omitted, but that is a demo convenience.</strong> A bucket without a name gets a generated identifier at apply time, fine for scratch and poor for anything another team must reference.</p>
+<p><strong>Region and namespace are creation-time too.</strong> The provider separates the global namespace from an account-regional one, and neither moves in place. A regional namespace reduces collision pressure, but it changes who can guess the name; record the choice beside the bucket.</p>
+<p><strong>A destroy-time flag is not an object management tool.</strong> The <code>force_destroy</code> switch empties the bucket when the bucket is destroyed, and it has no effect until an apply records it in state. Using it as routine cleanup is a misunderstanding that ends in data loss.</p>
+<p><strong>The public access block has its own destroy switch.</strong> Setting <code>skip_destroy</code> removes the block from state without deleting it, which is useful when a bucket must go while the guardrail stays, and dangerous when the next bucket reuses the name. Choose it deliberately rather than to make a destroy pass.</p>
+<p><strong>One root should own each attached setting.</strong> If two roots can change the same bucket policy or lifecycle rule, neither owns it. Publish the name and ARN as outputs, and let one root attach the policy resources.</p>
+<p>Figure 1 shows the identity at the centre, the attached resources around it, and the failure that only appears after a second apply.</p>
+<div class="mermaid-container"><div class="mermaid-label">Separate Bucket Identity from Its Configuration Resources</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    N["Bucket identity<br/>name, region, namespace, tags"] --> B["aws_s3_bucket<br/>create, replace, destroy"]
+    B --> C1["aws_s3_bucket_policy<br/>one document per bucket"]
+    B --> C2["ownership controls<br/>ACLs on or off"]
+    B --> C3["public access block<br/>four independent flags"]
+    B --> C4["versioning and Object Lock<br/>recovery and immutability"]
+    B --> C5["encryption configuration<br/>SSE-S3 or SSE-KMS"]
+    B --> C6["lifecycle configuration<br/>one per bucket"]
+    B --> S["Terraform state<br/>names and policy only"]
+    D["Objects, versions, multipart parts<br/>the data plane"] -.->|"never enters state"| S
+    L["Deprecated inline arguments<br/>acl, policy, versioning"] -.->|"declared beside C1 to C6"| F["Failure: perpetual diff<br/>or last writer wins"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class N,B,S primary;
+    class C1,C2,C3,C4,C5,C6 secondary;
+    class D ok;
+    class L warn;
+    class F danger;
+</pre></div>
+<p><strong>Read Figure 1 as an ownership map, not a dependency chart.</strong> Each edge is a setting that can be planned and destroyed on its own, and each one is a place where a second root can create a conflict.</p>
+<p>Figure 2 separates the three layers a reviewer should be able to name without opening the console.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 440" width="100%" role="img" aria-labelledby="aw04-layers-title aw04-layers-desc" id="svg-aw04-layers">
+  <title id="aw04-layers-title">Bucket identity, attached configuration resources and the data plane</title>
+  <desc>The bucket name, region and tags form the identity. Policy, ownership, public access, versioning, encryption and lifecycle attach to that identity as separate resources. Object bytes, versions and multipart parts sit below a state boundary that Terraform never crosses.</desc>
+  <rect x="0" y="0" width="760" height="440" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-aw04-layers text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-aw04-layers .cap {font-size:15px;font-weight:700}
+#svg-aw04-layers .hdr {font-size:13px;font-weight:700;fill:#ffffff}
+#svg-aw04-layers .ident {fill:#132440}
+#svg-aw04-layers .cfg {fill:#16476A;fill-opacity:0.13;stroke:#16476A}
+#svg-aw04-layers .keep {fill:#3B9797;fill-opacity:0.16;stroke:#2a6f6f}
+#svg-aw04-layers .data {fill:#c4873b;fill-opacity:0.16;stroke:#8a5a1f}
+#svg-aw04-layers .arrow {fill:none;stroke:#132440;stroke-width:1.4}
+#svg-aw04-layers .bad {fill:none;stroke:#BF092F;stroke-width:1.6;stroke-dasharray:6 4}
+#svg-aw04-layers .b {font-weight:600}
+  </style>
+  <defs>
+    <marker id="aw04-ly-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="28">Identity, configuration, bytes</text>
+
+  <rect class="ident" x="20" y="44" width="720" height="54" rx="8"/>
+  <text class="hdr" x="36" y="66">Bucket identity</text>
+  <text x="36" y="86" fill="#ffffff">name, region, namespace, tags, object lock at creation</text>
+
+  <rect class="cfg" x="20" y="116" width="228" height="64" rx="8"/>
+  <text class="b" x="34" y="138">Access policy</text>
+  <text x="34" y="156">bucket policy, one document</text>
+  <text x="34" y="172">ownership controls</text>
+
+  <rect class="cfg" x="266" y="116" width="228" height="64" rx="8"/>
+  <text class="b" x="280" y="138">Exposure guardrails</text>
+  <text x="280" y="156">public access block, four flags</text>
+  <text x="280" y="172">account-level backstop</text>
+
+  <rect class="keep" x="512" y="116" width="228" height="64" rx="8"/>
+  <text class="b" x="526" y="138">Recovery controls</text>
+  <text x="526" y="156">versioning, Object Lock</text>
+  <text x="526" y="172">MFA delete, lifecycle</text>
+
+  <rect class="cfg" x="20" y="196" width="228" height="64" rx="8"/>
+  <text class="b" x="34" y="218">Encryption</text>
+  <text x="34" y="236">SSE-S3 or SSE-KMS</text>
+  <text x="34" y="252">bucket key, blocked SSE-C</text>
+
+  <rect class="cfg" x="266" y="196" width="228" height="64" rx="8"/>
+  <text class="b" x="280" y="218">Retention</text>
+  <text x="280" y="236">expiration and transitions</text>
+  <text x="280" y="252">noncurrent version expiry</text>
+
+  <rect class="cfg" x="512" y="196" width="228" height="64" rx="8"/>
+  <text class="b" x="526" y="218">Operational edges</text>
+  <text x="526" y="236">logging, notifications, CORS</text>
+  <text x="526" y="252">website, replication</text>
+
+  <path class="arrow" d="M120 98 L120 114" marker-end="url(#aw04-ly-ar)"/>
+  <path class="arrow" d="M380 98 L380 114" marker-end="url(#aw04-ly-ar)"/>
+  <path class="arrow" d="M626 98 L626 114" marker-end="url(#aw04-ly-ar)"/>
+  <text x="132" y="110" fill="#16476A">attaches</text>
+  <text x="392" y="110" fill="#16476A">attaches</text>
+  <text x="638" y="110" fill="#2a6f6f">attaches</text>
+
+  <path class="arrow" d="M120 180 L120 194" marker-end="url(#aw04-ly-ar)"/>
+  <path class="arrow" d="M380 180 L380 194" marker-end="url(#aw04-ly-ar)"/>
+  <path class="arrow" d="M626 180 L626 194" marker-end="url(#aw04-ly-ar)"/>
+
+  <path class="bad" d="M20 284 L740 284"/>
+  <text x="380" y="278" text-anchor="middle" fill="#BF092F" font-weight="600">state boundary: names and policy above, content below</text>
+
+  <rect class="data" x="20" y="300" width="720" height="56" rx="8"/>
+  <text class="b" x="36" y="322">Data plane</text>
+  <text x="36" y="342">object bytes, versions, delete markers, incomplete multipart parts</text>
+
+  <text x="36" y="382" fill="#BF092F" font-weight="600">Renaming the bucket plans a create and a destroy, not an update.</text>
+  <text x="36" y="402" fill="#132440">The destroy is refused while objects remain, so a rename is a migration.</text>
+  <text x="36" y="422" fill="#132440">No object bytes, versions or multipart parts are recorded in Terraform state.</text>
+</svg></div>
+<h2 id="trace-bucket-policy-iam-public-access-and-object-ownership">Trace Bucket Policy, IAM, Public Access and Object Ownership</h2>
+<p><strong>A request succeeds only when no policy denies it and at least one allows it.</strong> Identity policies attach to roles and users, while a bucket policy attaches to the bucket and names principals. In the same account either can grant, which is why a working role makes a bucket policy look optional.</p>
+<p><strong>Across accounts, both sides must agree.</strong> The bucket policy must name the foreign principal, and that principal's identity policy must allow the S3 actions. A bucket policy alone produces an error on the caller side that looks like a bucket problem.</p>
+<p><strong>Explicit deny is absolute.</strong> A deny in either policy overrides every allow, including the account root's own access. That is the mechanism behind TLS-only and encryption-required statements, and it is why a break-glass role is not a way around them.</p>
+<p><strong>One bucket policy, replaced wholesale.</strong> The attach call replaces the entire document, so two resources managing the same bucket silently overwrite each other. Keep one policy per bucket and compose its statements from a policy document data source.</p>
+<p><strong>Object ownership decides whether ACLs exist at all.</strong> The enforced mode makes the bucket owner own every object and disables ACL-based access; it is the default for new buckets since 2023. The two ACL-based modes remain for legacy pipelines that still ship canned ACLs.</p>
+<p><strong>Switching to enforced ownership does not rewrite history.</strong> Existing objects keep the account that wrote them, and because ACLs stop applying, a writer from another account can lose the access it had. Migrate ownership before the switch, not after the support ticket.</p>
+<p><strong>Public access block is four independent switches.</strong> One blocks public ACLs, one blocks public bucket policies, one ignores existing public ACLs, and one restricts a public policy to the owner's account. Only all four together read as private.</p>
+<p><strong>The provider's defaults are not AWS's defaults.</strong> Each flag defaults to false in Terraform, while AWS enables all four for new buckets. Declaring the resource and setting two flags can turn the other two off; set all four explicitly.</p>
+<p><strong>Put the account-level block underneath the bucket-level one.</strong> The account block is a floor that a bucket resource cannot weaken, and it catches buckets created outside Terraform. A bucket-level block that disagrees with it only makes the plan noisy.</p>
+<p><strong>Two deny statements carry most of the value.</strong> Deny requests where the transport is not TLS, and deny uploads that declare no encryption header when the contract requires one. The second forces clients to name the key explicitly, and it will break any client that relied on default encryption.</p>
+<p><strong>KMS is a second authorization system.</strong> An S3 allow gets the caller to the object; the key policy and the caller's IAM permissions decide whether the bytes decrypt. A bucket policy cannot grant KMS rights, and a key policy that omits the account cannot be repaired with more S3 actions.</p>
+<p>Figure 3 places the gates in evaluation order and keeps the two quiet failures visible.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 470" width="100%" role="img" aria-labelledby="aw04-auth-title aw04-auth-desc" id="svg-aw04-auth">
+  <title id="aw04-auth-title">Five gates between a caller and an S3 object</title>
+  <desc>A request passes explicit-deny evaluation, then the identity and bucket policy check, then the public access path, then object ownership and ACLs, then the KMS key policy. Each gate has a different denial message, and KMS failure happens after S3 has already allowed the request.</desc>
+  <rect x="0" y="0" width="760" height="470" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-aw04-auth text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-aw04-auth .cap {font-size:15px;font-weight:700}
+#svg-aw04-auth .hdr {font-size:13px;font-weight:700;fill:#ffffff}
+#svg-aw04-auth .gate {fill:#16476A;fill-opacity:0.13;stroke:#16476A}
+#svg-aw04-auth .hard {fill:#132440}
+#svg-aw04-auth .okf {fill:#3B9797;fill-opacity:0.16;stroke:#2a6f6f}
+#svg-aw04-auth .fail {fill:#BF092F;fill-opacity:0.12;stroke:#BF092F}
+#svg-aw04-auth .arrow {fill:none;stroke:#132440;stroke-width:1.4}
+#svg-aw04-auth .no {fill:none;stroke:#BF092F;stroke-width:1.4}
+#svg-aw04-auth .b {font-weight:600}
+  </style>
+  <defs>
+    <marker id="aw04-au-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+    <marker id="aw04-au-no" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#BF092F"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="28">One request, five gates</text>
+
+  <rect class="hard" x="20" y="44" width="460" height="42" rx="7"/>
+  <text class="hdr" x="36" y="70">Signed request: principal, action, object key</text>
+
+  <path class="arrow" d="M250 86 L250 104" marker-end="url(#aw04-au-ar)"/>
+
+  <rect class="gate" x="20" y="106" width="460" height="52" rx="7"/>
+  <text class="b" x="36" y="128">1. Explicit deny in any policy</text>
+  <text x="36" y="146">deny wins over every allow, including the owner</text>
+
+  <path class="no" d="M480 132 L556 132" marker-end="url(#aw04-au-no)"/>
+  <rect class="fail" x="560" y="106" width="180" height="52" rx="7"/>
+  <text class="b" x="574" y="128">AccessDenied</text>
+  <text x="574" y="146">no allow can override it</text>
+
+  <path class="arrow" d="M250 158 L250 176" marker-end="url(#aw04-au-ar)"/>
+
+  <rect class="gate" x="20" y="178" width="460" height="52" rx="7"/>
+  <text class="b" x="36" y="200">2. Identity policy and bucket policy</text>
+  <text x="36" y="218">same account: either may allow, cross-account: both must</text>
+
+  <path class="no" d="M480 204 L556 204" marker-end="url(#aw04-au-no)"/>
+  <rect class="fail" x="560" y="178" width="180" height="52" rx="7"/>
+  <text class="b" x="574" y="200">AccessDenied</text>
+  <text x="574" y="218">the error names the caller</text>
+
+  <path class="arrow" d="M250 230 L250 248" marker-end="url(#aw04-au-ar)"/>
+
+  <rect class="gate" x="20" y="250" width="460" height="52" rx="7"/>
+  <text class="b" x="36" y="272">3. Public path only: public access block</text>
+  <text x="36" y="290">public ACLs and public policies are refused at the edge</text>
+
+  <path class="no" d="M480 276 L556 276" marker-end="url(#aw04-au-no)"/>
+  <rect class="fail" x="560" y="250" width="180" height="52" rx="7"/>
+  <text class="b" x="574" y="272">403 on the public path</text>
+  <text x="574" y="290">the object is never reached</text>
+
+  <path class="arrow" d="M250 302 L250 320" marker-end="url(#aw04-au-ar)"/>
+
+  <rect class="gate" x="20" y="322" width="460" height="52" rx="7"/>
+  <text class="b" x="36" y="344">4. Object ownership, then legacy ACLs</text>
+  <text x="36" y="362">enforced ownership ignores ACL grants entirely</text>
+
+  <path class="no" d="M480 348 L556 348" marker-end="url(#aw04-au-no)"/>
+  <rect class="fail" x="560" y="322" width="180" height="52" rx="7"/>
+  <text class="b" x="574" y="344">ACL has no effect</text>
+  <text x="574" y="362">no error, access is gone</text>
+
+  <path class="arrow" d="M250 374 L250 392" marker-end="url(#aw04-au-ar)"/>
+
+  <rect class="gate" x="20" y="394" width="460" height="52" rx="7"/>
+  <text class="b" x="36" y="416">5. KMS key policy and IAM decrypt grant</text>
+  <text x="36" y="434">evaluated for SSE-KMS after S3 has allowed the call</text>
+
+  <path class="arrow" d="M480 420 L556 420" marker-end="url(#aw04-au-ar)"/>
+  <rect class="okf" x="560" y="394" width="180" height="52" rx="7"/>
+  <text class="b" x="574" y="416">Object bytes</text>
+  <text x="574" y="434">returned to the caller</text>
+</svg></div>
+<p><strong>The gate order explains the confusing errors.</strong> A KMS denial arrives after S3 authorized the request, so the S3 policy is not the thing to edit. An ACL that silently stops working is an ownership change, not a bad grant.</p>
+<p>Figure 4 works through the same evaluation with the failure branches that produce each message.</p>
+<div class="mermaid-container"><div class="mermaid-label">Trace Bucket Policy, IAM, Public Access and Object Ownership</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    R["Request: principal, action, key"] --> D{"Explicit deny in<br/>bucket or identity policy?"}
+    D -->|"yes"| F1["Deny wins<br/>owner is not exempt"]
+    D -->|"no"| A{"Same account as<br/>the bucket?"}
+    A -->|"yes"| S{"Bucket policy allows<br/>or identity policy allows?"}
+    A -->|"cross-account"| X{"Bucket policy allows<br/>this principal?"}
+    X -->|"no"| F2["AccessDenied<br/>the bucket never granted"]
+    X -->|"yes"| Y{"Caller identity<br/>policy allows?"}
+    Y -->|"no"| F3["AccessDenied<br/>the caller never granted"]
+    S -->|"no"| F4["AccessDenied<br/>neither side allows"]
+    S -->|"yes"| P{"Anonymous or<br/>public path?"}
+    Y -->|"yes"| P
+    P -->|"yes"| PB{"Public access block<br/>and ownership allow?"}
+    P -->|"no"| K{"SSE-KMS only:<br/>key policy and IAM<br/>allow Decrypt?"}
+    PB -->|"no"| F5["403 on the public path<br/>before the object"]
+    PB -->|"yes"| K
+    K -->|"no"| F6["KMS AccessDenied<br/>S3 already allowed"]
+    K -->|"yes"| OK["Object returned"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class R,D,A,S,X,Y,P,PB,K primary;
+    class OK ok;
+    class F1,F2,F3,F4,F5,F6 danger;
+</pre></div>
+<p><strong>Test the layers separately, or the first failure will hide the rest.</strong> Remove one grant at a time and record the exact error: caller denial, public 403, ignored ACL and KMS denial are four different repairs.</p>
+<h2 id="choose-kms-and-retention-controls-for-the-actual-data-contract">Choose KMS and Retention Controls for the Actual Data Contract</h2>
+<p><strong>Default encryption is already on; the decision is whose key.</strong> S3 encrypts new objects with SSE-S3 even when the request says nothing, so "encrypt the bucket" is no longer a design choice. The choice is whether a customer-managed KMS key should gate decryption, appear in audit logs and live as a separately owned resource.</p>
+<p><strong>SSE-KMS buys control and adds two failure modes.</strong> Every read needs a decrypt grant and every write needs a data-key grant, so a missing key policy entry looks like a storage outage. Bucket keys cut KMS calls by reusing a bucket-level key, at the cost of fewer per-object audit events.</p>
+<p><strong>Key deletion is the sharpest edge in the design.</strong> A KMS key is scheduled with a 7-to-30-day window, and once deleted the ciphertext is unrecoverable. Give the key a <code>prevent_destroy</code> guard and a window long enough to catch a mistake.</p>
+<p><strong>Customer-provided keys are leaving the picture.</strong> New buckets now block SSE-C by default, and the encryption resource exposes that as an explicit list of blocked types. A legacy client that still sends SSE-C fails at upload with a bad request rather than a policy error.</p>
+<p><strong>Versioning is the recovery control, not a backup.</strong> It preserves the previous bytes when an object is overwritten or deleted, and a delete becomes a delete marker rather than a removal. It also multiplies storage: every version is billed until a rule removes it.</p>
+<p><strong>Suspension is not a rollback.</strong> Versioning can be suspended but never returned to an unversioned state, and existing versions remain. A bucket versioned for a quarter carries that storage until the noncurrent rules catch up.</p>
+<p><strong>Lifecycle is one configuration per bucket, made of scoped rules.</strong> Each rule needs an ID, a status and a filter; a rule without a filter applies to every object, which is how a temporary cleanup deletes shared content. Give each class its own prefix and rule.</p>
+<p><strong>Expiry and noncurrent expiry are different clocks.</strong> Expiration applies to the current version and leaves a delete marker in a versioned bucket. Noncurrent expiration removes the superseded versions, so a policy that sets only the first leaves every old copy in place.</p>
+<p><strong>Transitions have a floor.</strong> S3 does not transition objects smaller than 128 KB by default, and each storage class has a minimum billable duration. A 30-day transition on a 7-day dataset costs more than it saves.</p>
+<p><strong>Object Lock is a commitment, not a setting.</strong> It requires versioning, can be enabled on an existing bucket, and can never be disabled. Retention applies per object version; COMPLIANCE mode cannot be shortened by anyone, including the root user, while GOVERNANCE mode can be bypassed only with an explicit bypass permission.</p>
+<p><strong>Default retention covers new objects only.</strong> Setting a default does not retroactively lock what is already in the bucket, so a compliance migration needs a per-object pass rather than a single apply.</p>
+<p><strong>MFA delete is real but does not fit routine automation.</strong> It requires a one-time code from an MFA device for every permanent version deletion, and only the root account can enable it. Treat it as a manual control, not a pipeline step.</p>
+<p>The table is a decision aid, not defaults. Read each row as a question about the data contract.</p>
+<div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Control</th><th>Decision it settles</th><th>Choose it when</th><th>Constraint to accept</th></tr></thead><tbody><tr><td>SSE-S3</td><td>Whether S3 manages the key</td><td>No per-key audit or tenant isolation requirement</td><td>Decryption cannot be revoked per tenant</td></tr><tr><td>SSE-KMS with a customer key</td><td>Who decrypts, and where it is recorded</td><td>Regulated data, tenant isolation, rotation evidence</td><td>Key policy is a second gate, and KMS requests cost money</td></tr><tr><td>Bucket keys</td><td>How often KMS is called</td><td>High-volume SSE-KMS reads and writes</td><td>Fewer per-object KMS events for audit</td></tr><tr><td>Versioning</td><td>Whether overwrite and delete are recoverable</td><td>Accidental deletion is a credible risk</td><td>Every version is stored until expired</td></tr><tr><td>Lifecycle rules</td><td>When data expires or changes class</td><td>The retention window is known</td><td>Asynchronous, and minimum durations apply</td></tr><tr><td>Object Lock</td><td>Whether a version can change or disappear</td><td>Regulation or legal hold requires immutability</td><td>Cannot be disabled, and COMPLIANCE cannot be shortened</td></tr></tbody></table></div>
+<p><strong>Three questions settle most of the table.</strong> Does the contract name a retention period, does it require proof of who decrypted, and can the application tolerate a delayed delete? A no to all three points at SSE-S3, no versioning and a short lifecycle.</p>
+<h2 id="assign-object-uploads-and-dataset-changes-to-a-data-workflow">Assign Object Uploads and Dataset Changes to a Data Workflow</h2>
+<p><strong>State is a control-plane ledger, and object bytes do not belong in it.</strong> Terraform records attributes and identifiers rather than content, so a bucket and its policy are cheap while a million keys are not. The boundary is not about file size; it is about who changes the data and how often.</p>
+<p><strong>The provider has an object resource, and it is easy to misuse.</strong> Each object becomes its own address, so a directory of assets becomes hundreds of plan entries and a content release becomes an infrastructure change. The object resource is reasonable for a handful of reviewed bootstrap files, never for a dataset.</p>
+<p><strong>An inline content argument puts bytes in state.</strong> Writing an object with literal content serialises it into the state file and every backend copy. If a bootstrap object is unavoidable, use the source-file form and keep it small and non-secret.</p>
+<p><strong>Bulk data moves through a sync or an SDK, not an apply.</strong> A CLI sync, a copy command or the application's own writer bypasses Terraform and touches no state. Scope those credentials to one bucket and prefix, with no permission to change bucket policy.</p>
+<p><strong>A release prefix makes rollback a pointer change.</strong> Write each release under an immutable prefix, verify checksums, then flip the manifest that readers use. Rolling back becomes a manifest edit rather than a re-upload.</p>
+<p><strong>Deletion is a separate, reviewed operation.</strong> A mirror sync with deletion enabled removes destination objects the source no longer has, including objects another team serves. Make deletion opt-in, run it against one prefix, and record the object count before and after.</p>
+<p><strong>Multipart uploads leave debris when they fail.</strong> Incomplete parts are billed until aborted, and no Terraform resource tracks them. A lifecycle rule that aborts them after a day or two is cheaper than an inventory script.</p>
+<p><strong>Object tags are part of the data contract.</strong> A lifecycle rule can filter by tag and cost allocation can split storage by tag, but tags written by a sync pipeline are not managed by Terraform. Document which side sets them, or the rule matches nothing.</p>
+<p><strong>Credentials are the real boundary.</strong> The infrastructure role changes policy, the release role writes under one prefix, and the runtime role reads only what it serves. One role with all three makes every pipeline a potential destroyer.</p>
+<p>Figure 5 puts the three cadences beside the single ledger only one of them may write.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 450" width="100%" role="img" aria-labelledby="aw04-planes-title aw04-planes-desc" id="svg-aw04-planes">
+  <title id="aw04-planes-title">Infrastructure, release and runtime paths around one state ledger</title>
+  <desc>A merge runs Terraform and writes the state ledger. A release syncs objects into an immutable prefix and updates a manifest pointer. Runtime writers put objects through the application. Only the infrastructure path writes state, and object data never crosses the dashed boundary.</desc>
+  <rect x="0" y="0" width="760" height="450" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-aw04-planes text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-aw04-planes .cap {font-size:15px;font-weight:700}
+#svg-aw04-planes .hdr {font-size:13px;font-weight:700;fill:#ffffff}
+#svg-aw04-planes .ledger {fill:#132440;fill-opacity:0.10;stroke:#132440}
+#svg-aw04-planes .infra {fill:#16476A;fill-opacity:0.14;stroke:#16476A}
+#svg-aw04-planes .rel {fill:#3B9797;fill-opacity:0.17;stroke:#2a6f6f}
+#svg-aw04-planes .run {fill:#c4873b;fill-opacity:0.16;stroke:#8a5a1f}
+#svg-aw04-planes .arrow {fill:none;stroke:#132440;stroke-width:1.4}
+#svg-aw04-planes .bad {fill:none;stroke:#BF092F;stroke-width:1.6;stroke-dasharray:6 4}
+#svg-aw04-planes .b {font-weight:600}
+  </style>
+  <defs>
+    <marker id="aw04-pl-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="28">Three cadences, one ledger</text>
+
+  <rect x="20" y="44" width="720" height="34" rx="7" fill="#132440"/>
+  <text class="hdr" x="36" y="66">Terraform state: names, identifiers and policy only</text>
+  <rect class="ledger" x="20" y="78" width="720" height="58" rx="8"/>
+  <text x="36" y="100">bucket, ownership mode, public access flags, encryption key ARN</text>
+  <text x="36" y="120">versioning status, lifecycle rules, Object Lock retention</text>
+
+  <rect x="20" y="166" width="228" height="34" rx="7" fill="#16476A"/>
+  <text class="hdr" x="34" y="188">Infrastructure apply</text>
+  <rect class="infra" x="20" y="200" width="228" height="88" rx="8"/>
+  <text class="b" x="34" y="222">on merge</text>
+  <text x="34" y="242">plan, review, apply</text>
+  <text x="34" y="262">writes state</text>
+  <text x="34" y="280">changes policy and keys</text>
+
+  <rect x="266" y="166" width="228" height="34" rx="7" fill="#2a6f6f"/>
+  <text class="hdr" x="280" y="188">Release sync</text>
+  <rect class="rel" x="266" y="200" width="228" height="88" rx="8"/>
+  <text class="b" x="280" y="222">on release</text>
+  <text x="280" y="242">immutable prefix</text>
+  <text x="280" y="262">checksums first</text>
+  <text x="280" y="280">never writes state</text>
+
+  <rect x="512" y="166" width="228" height="34" rx="7" fill="#8a5a1f"/>
+  <text class="hdr" x="526" y="188">Runtime writes</text>
+  <rect class="run" x="512" y="200" width="228" height="88" rx="8"/>
+  <text class="b" x="526" y="222">continuous</text>
+  <text x="526" y="242">application credentials</text>
+  <text x="526" y="262">one bucket, one prefix</text>
+  <text x="526" y="280">never writes state</text>
+
+  <path class="arrow" d="M134 162 L134 138" marker-end="url(#aw04-pl-ar)"/>
+  <text x="144" y="156" fill="#132440">reads and writes state</text>
+
+  <path class="bad" d="M266 158 L740 158"/>
+  <text x="280" y="151" fill="#BF092F" font-weight="600">release and runtime paths never cross into state</text>
+
+  <rect x="20" y="322" width="720" height="34" rx="7" fill="#16476A"/>
+  <text class="hdr" x="36" y="344">Bucket data plane</text>
+  <rect class="rel" x="20" y="356" width="720" height="54" rx="8"/>
+  <text x="36" y="378">objects, versions, delete markers, multipart parts, object tags</text>
+  <text x="36" y="398">written by the release pipeline and the application, never by Terraform state</text>
+
+  <path class="arrow" d="M380 292 L380 320" marker-end="url(#aw04-pl-ar)"/>
+  <text x="390" y="312" fill="#132440">writes bytes</text>
+  <path class="arrow" d="M626 292 L626 320" marker-end="url(#aw04-pl-ar)"/>
+  <text x="636" y="312" fill="#132440">writes bytes</text>
+
+  <text x="36" y="434" fill="#132440">Only the infrastructure path writes state, and object data never crosses the boundary.</text>
+</svg></div>
+<p><strong>The boundary is proven by the plan, not by a policy document.</strong> If a routine content release produces object addresses in the plan, the pipeline is writing through the wrong layer. If an infrastructure apply changes object bytes, the same mistake runs in reverse.</p>
+<h2 id="rehearse-recovery-and-non-empty-bucket-cleanup">Rehearse Recovery and Non-Empty-Bucket Cleanup</h2>
+<p><strong>A storage boundary is proven by four checks, and each fails differently.</strong> Encryption must be visible on the object, anonymous access refused, a deleted version recoverable, and destroy refused while data remains. A green apply proves none of them.</p>
+<p><strong>Start with the object's own metadata.</strong> A head request returns the encryption algorithm and, for SSE-KMS, the key that was used. If the bucket says KMS and the object says AES256, the object predates the configuration or ignored it.</p>
+<p><strong>Then try the public path and expect refusal.</strong> An unsigned request to the object URL should return an access error, not the bytes. A success or a redirect means a policy, an ACL or a public access block is not doing what the configuration claims.</p>
+<p><strong>Recovery is a rehearsal, not a setting.</strong> Overwrite an object, delete it, list the versions, then restore the earlier one by copying it forward. The copy is the operation a real recovery uses.</p>
+<p><strong>Wait before testing versioning on a new bucket.</strong> AWS recommends a pause after enabling versioning before the first writes. A test that writes immediately can produce an object with no version and a false conclusion.</p>
+<p><strong>Deletion order matters more than the destroy command.</strong> A non-empty bucket cannot be deleted, and a versioned bucket is never empty while delete markers remain. Empty the versions, remove the markers, abort incomplete uploads, then destroy.</p>
+<p><strong>The blunt instrument is a destroy-time flag.</strong> <code>force_destroy</code> empties the bucket at destroy time and cannot be undone. It suits a disposable test bucket and is unacceptable for a bucket whose contents were not separately verified.</p>
+<p><strong>Object Lock changes cleanup from tedious to impossible.</strong> A COMPLIANCE-locked version cannot be removed before its retention date, by anyone. A lab bucket must not carry object lock, or it cannot be cleaned up the same day.</p>
+<p><strong>Cleanup needs an owner and a record.</strong> Record the bucket, object count, version count and approver. A silent destroy is more dangerous than a loud failure, because the failure is the last guardrail.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Rehearse Recovery and Non-Empty-Bucket Cleanup</h4><p><strong>Execution status: design-only.</strong> These steps were not run against a live account. Use disposable names and keep the output as evidence.</p>
+<p><strong>Prerequisites.</strong> An AWS account, Terraform 1.17.1 with provider 6.72.0, credentials for S3 and KMS, and a bucket name with a run suffix. Do not reuse a production name or enable Object Lock.</p>
+<ol><li>Apply the bucket with ownership enforced, all four public access flags on, versioning enabled and SSE-KMS using a key created for the run. Wait about 15 minutes before the first write.</li><li>Upload one small object under a test prefix, then read its metadata and record the encryption algorithm and key.</li><li>Request the object without credentials and confirm the public path is refused.</li><li>Overwrite the object, delete it, list the versions, then copy the first version forward and confirm the original bytes return.</li><li>Apply a lifecycle rule scoped to the test prefix that expires current objects after one day and noncurrent versions after seven. Read the rule back; do not wait for deletion.</li><li>Attempt to destroy the bucket while the object and its versions remain. Confirm the API refuses the non-empty bucket.</li><li>Empty the test prefix, delete every version and delete marker, abort incomplete multipart uploads, then apply the destroy.</li><li>Run a final plan with detailed exit codes and confirm it is empty.</li></ol>
+<p><strong>Expected observation.</strong> The object reports the KMS key rather than SSE-S3, the unsigned request is refused, and the restored copy matches the checksum. The lifecycle rule is visible but nothing has expired, because evaluation is asynchronous. Destroy fails while any version or marker remains.</p>
+<p><strong>Failure checks.</strong> An object that reports AES256 usually predates the encryption configuration or came from a client that chose its own algorithm. A public request that succeeds points at a public policy, an ignored ACL or a flag left at false. A destroy that removes objects without complaint means the bucket was already empty.</p>
+<p><strong>Cost dimensions.</strong> A few small objects and a short-lived KMS key cost cents, but versioning, noncurrent versions and KMS requests grow. Object Lock is free to enable and expensive to regret, because retention outlives the exercise.</p>
+<p><strong>Cleanup.</strong> Empty the prefix, delete versions and markers, destroy the bucket, then schedule the key for deletion with a window long enough to reverse a mistake. Confirm that no other root references the bucket or the key.</p>
+<p><strong>References</strong> (checked 6 November 2026): <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/s3_bucket">bucket resource</a>, <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/s3_bucket_policy">bucket policy</a>, <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/s3_bucket_ownership_controls">ownership controls</a>, <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/s3_bucket_public_access_block">public access block</a>, <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/s3_bucket_server_side_encryption_configuration">encryption configuration</a>, <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/s3_bucket_lifecycle_configuration">lifecycle configuration</a>, <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/s3_bucket_object_lock_configuration">Object Lock</a>, <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/about-object-ownership.html">object ownership</a>, <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html">Object Lock retention</a>, and <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-key.html">bucket keys</a>.</p></div>
+<div class="series-next"><h4><i class="fas fa-arrow-right me-2"></i>Next in the Series</h4><p>In <a href="aws-rds-dynamodb-data-recovery.html"><strong>AWS Data Services: RDS, Aurora, DynamoDB and Recovery Boundaries</strong></a>, we'll explore Choose a database lifecycle and prove what Terraform replacement, backup restore and schema migration can each do.</p></div>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">AWS Provider: Credentials, Accounts, Regions and Explicit Boundaries</h5><p class="text-muted small mb-2">Configure deliberate AWS identities and independently owned regional and global resource scopes</p><a href="aws-provider-identity-accounts.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+<!-- Series Previous/Next Navigation --><div class="series-nav"><a href="aws-ec2-asg-alb.html" class="series-nav-item prev"><span class="nav-label"><i class="fas fa-arrow-left me-1"></i>Previous</span><span class="nav-title">EC2 Service Delivery: Launch Templates, Auto Scaling and ALB Health</span></a><a href="aws-rds-dynamodb-data-recovery.html" class="series-nav-item next"><span class="nav-label">Next <i class="fas fa-arrow-right ms-1"></i></span><span class="nav-title">AWS Data Services: RDS, Aurora, DynamoDB and Recovery Boundaries</span></a></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

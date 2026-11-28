@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Maintain Azure infrastructure across API and provider changes with explicit ownership and no-change baselines." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, Azure, hashicorp/azurerm, Operate AzureRM" />
+    <meta property="og:title" content="Operate AzureRM: Imports, Resource IDs, Upgrades and CI Recovery" />
+    <meta property="og:description" content="Maintain Azure infrastructure across API and provider changes with explicit ownership and no-change baselines" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/azure-import-upgrade-cicd.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/azure-import-upgrade-cicd-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/azure-import-upgrade-cicd-tw.jpg" />
+
+    <title>Operate AzureRM: Imports, Resource IDs, Upgrades and CI Recovery - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/azure-import-upgrade-cicd.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">Operate AzureRM: Imports, Resource IDs, Upgrades and CI Recovery</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>26 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Maintain Azure infrastructure across API and provider changes with explicit ownership and no-change baselines</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#inventory-existing-arm-bicep-and-terraform-ownership" onclick="closeNav()">Inventory Existing ARM, Bicep and Terraform Ownership</a></li><li><a href="#import-a-bounded-resource-and-inspect-its-canonical-id" onclick="closeNav()">Import a Bounded Resource and Inspect Its Canonical ID</a></li><li><a href="#review-provider-features-defaults-and-deprecations" onclick="closeNav()">Review Provider Features, Defaults and Deprecations</a></li><li><a href="#run-scoped-federated-pipelines-with-protected-plans" onclick="closeNav()">Run Scoped Federated Pipelines with Protected Plans</a></li><li><a href="#recover-a-partial-apply-without-blindly-repeating-it" onclick="closeNav()">Recover a Partial Apply Without Blindly Repeating It</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="inventory-existing-arm-bicep-and-terraform-ownership">Inventory Existing ARM, Bicep and Terraform Ownership</h2>
+<p><strong>An ownership register is the first artefact, not the HCL.</strong> Every resource group, vault and role assignment already has a declarer: a Bicep template, an ARM deployment, another Terraform root, a portal habit, or nobody. Import is a transfer between declarers, so name the current one before writing a resource block.</p>
+<p><strong>ARM records deployments, not ownership.</strong> A Bicep file compiles to an ARM template and converges the resources it names; the deployment history shows inputs, outputs and timings but does not claim the objects afterwards. Deleting that history changes nothing, and a successful template run is not evidence that Terraform may not also own the same object.</p>
+<p><strong>Complete mode is a competing declarer with delete rights.</strong> An ARM deployment in complete mode removes resources in its scope that the template does not declare. That is correct for a template that owns the entire resource group and destructive for one that shares it with Terraform, so read the mode before treating a template as documentation.</p>
+<p><strong>Deployment stacks are the exception that does record ownership.</strong> A stack tracks the resources it manages, can deny writes made outside the stack, and can delete managed resources when the stack itself is deleted. Where a stack exists, treat it as the current owner and do not import underneath it.</p>
+<p><strong>Terraform proves ownership through state.</strong> The address, backend key and workspace identify one declarer for one object; a matching tag proves nothing, because anyone with write access can set it. Two roots that both declare the same identifier produce two clean plans and a race in which the last apply wins.</p>
+<p><strong>Some objects should never be imported.</strong> Management-group policy assignments, shared hub networks and platform-owned DNS zones are usually better read through data sources and asserted with preconditions. Referencing them keeps the owning team's pipeline in charge and avoids a transfer you cannot complete.</p>
+<p><strong>Reads disagree, so collect more than one.</strong> Azure Resource Graph is fast but sees only control-plane resources; deployment history sees only template runs; Terraform state sees only what one root recorded. The register is trustworthy when those reads agree on the identifier and the declarer.</p>
+<p>Table 1 sorts the readable signals by what they can actually prove.</p>
+<div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Signal</th><th>What it proves</th><th>Blind spot</th></tr></thead><tbody><tr><td>ARM deployment history</td><td>A template ran at a scope with these parameters</td><td>Says nothing about objects the template later dropped</td></tr><tr><td>Deployment stack resource list</td><td>The stack currently manages these IDs</td><td>Only covers stacks, not plain deployments</td></tr><tr><td>Terraform state address</td><td>This root records this ID</td><td>One root per read; other roots stay invisible</td></tr><tr><td>Resource Graph query</td><td>The object exists in this tenant and scope</td><td>No declarer, and no proof of who maintains it</td></tr><tr><td>Resource tags</td><td>Someone chose these values</td><td>Any writer can change or copy them</td></tr></tbody></table></div>
+<p>Figure 1 shows the decision that follows from that evidence.</p>
+<div class="mermaid-container"><div class="mermaid-label">Inventory Existing ARM, Bicep and Terraform Ownership</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["Resource exists in the subscription"] --> B{"What record proves the declarer?"}
+    B -->|"template or deployment"| C["Bicep or ARM template"]
+    B -->|"state address"| D["A Terraform root"]
+    B -->|"stack resource list"| E["Deployment stack"]
+    B -->|"nothing"| F["Portal, script or orphan"]
+    C --> G{"Does the template own the whole scope?"}
+    G -->|"yes, complete mode"| H["Keep ARM as owner, reference only"]
+    G -->|"no, shares the scope"| I["Remove it from the template first"]
+    D --> J{"Same root and workspace?"}
+    J -->|"yes"| K["Change it here"]
+    J -->|"no"| L["Transfer through zero declarers"]
+    E --> M["Do not import underneath the stack"]
+    F --> N["Name an owner, then adopt or delete"]
+    I --> O["Register ARM ID, declarer and id shape"]
+    K --> O
+    L --> O
+    N --> O
+    H --> O
+    M --> O
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,B,G,J primary;
+    class C,D,E secondary;
+    class K,L,N,O ok;
+    class H,M warn;
+    class I secondary;
+    class F danger;
+</pre></div>
+<p>Figure 2 places the recorded declarers on one boundary and shows why the register, not the plan, decides ownership.</p>
+<div class="text-center my-4"><svg viewBox="0 0 860 460" width="100%" role="img" aria-labelledby="fig-az-owners-title fig-az-owners-desc" id="fig-az-owners" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-az-owners-title">Three declarers feeding one ownership register and one ARM control plane</title>
+  <desc id="fig-az-owners-desc">A Bicep or ARM deployment, a Terraform root and a deployment stack each produce evidence for one register. The register names one declarer per Azure Resource Manager ID. The control plane holds the object behind that ID, and adoption by import or read-only reference is the only safe outcome. A red banner warns that two declarers for one ID means the next apply decides which wins.</desc>
+  <style>
+#fig-az-owners text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-az-owners .cap {font-size:15px;font-weight:700}
+#fig-az-owners .h {font-size:13px;font-weight:600}
+#fig-az-owners .sub {font-size:11px;fill:#e8eef4}
+#fig-az-owners .w {fill:#ffffff}
+#fig-az-owners .note {fill:#5a6e82}
+#fig-az-owners .bicep {fill:#132440}
+#fig-az-owners .tf {fill:#16476A}
+#fig-az-owners .stack {fill:#3B9797}
+#fig-az-owners .plane {fill:#16476A;fill-opacity:0.08;stroke:#132440;stroke-dasharray:5 4}
+#fig-az-owners .reg {fill:#ffffff;stroke:#132440;stroke-width:1.6}
+#fig-az-owners .adopt {fill:#3B9797}
+#fig-az-owners .danger {fill:#BF092F}
+#fig-az-owners .arrow {fill:none;stroke:#5a6e82;stroke-width:1.6}
+  </style>
+  <defs>
+    <marker id="fig-az-owners-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5a6e82"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="860" height="460" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="30">Three evidence sources, one declared owner per ARM ID</text>
+
+  <rect class="bicep" x="24" y="56" width="212" height="92" rx="8"/>
+  <text class="h w" x="40" y="80">Bicep or ARM template</text>
+  <text class="sub" x="40" y="102">deployment history at a scope</text>
+  <text class="sub" x="40" y="120">complete mode can delete</text>
+  <text class="sub" x="40" y="138">no ownership after the run</text>
+
+  <rect class="tf" x="24" y="164" width="212" height="92" rx="8"/>
+  <text class="h w" x="40" y="188">Terraform root</text>
+  <text class="sub" x="40" y="210">address, backend key, workspace</text>
+  <text class="sub" x="40" y="228">one state per declarer</text>
+  <text class="sub" x="40" y="246">lock file pins the binary</text>
+
+  <rect class="stack" x="24" y="272" width="212" height="92" rx="8"/>
+  <text class="h w" x="40" y="296">Deployment stack</text>
+  <text class="sub" x="40" y="318">managed resource list</text>
+  <text class="sub" x="40" y="336">deny settings block writes</text>
+  <text class="sub" x="40" y="354">stack delete can remove them</text>
+
+  <rect class="reg" x="268" y="56" width="248" height="308" rx="8"/>
+  <text class="h" x="286" y="82">Ownership register</text>
+  <text class="note" x="286" y="108">ARM ID, canonical casing</text>
+  <text class="note" x="286" y="132">current declarer and evidence</text>
+  <text class="note" x="286" y="156">target root and address</text>
+  <text class="note" x="286" y="180">companions: lock, role, diagnostics</text>
+  <text class="note" x="286" y="204">transfer window and approver</text>
+  <text class="h" x="286" y="240">Rule</text>
+  <text class="note" x="286" y="264">A second declarer is not</text>
+  <text class="note" x="286" y="284">a migration step.</text>
+  <text class="note" x="286" y="316">If the importer cannot name</text>
+  <text class="note" x="286" y="336">the current owner here,</text>
+  <text class="note" x="286" y="356">the object is not ready.</text>
+
+  <rect class="plane" x="548" y="56" width="288" height="176" rx="8"/>
+  <text class="h" x="566" y="82">ARM control plane</text>
+  <text class="note" x="566" y="108">/subscriptions/{id}</text>
+  <text class="note" x="566" y="128">/resourceGroups/{name}</text>
+  <text class="note" x="566" y="148">/providers/{namespace}</text>
+  <text class="note" x="566" y="168">/{type}/{name}</text>
+  <text class="note" x="566" y="196">One ID, one live object,</text>
+  <text class="note" x="566" y="216">whichever tool wrote it.</text>
+
+  <rect class="adopt" x="548" y="252" width="288" height="112" rx="8"/>
+  <text class="h w" x="566" y="278">Adopt into exactly one state</text>
+  <text class="w" x="566" y="302">Detach the other declarer first,</text>
+  <text class="w" x="566" y="322">then import and plan to no change.</text>
+  <text class="w" x="566" y="346">Otherwise: read-only data source.</text>
+
+  <path class="arrow" d="M236 102 L264 102" marker-end="url(#fig-az-owners-ar)"/>
+  <path class="arrow" d="M236 210 L264 210" marker-end="url(#fig-az-owners-ar)"/>
+  <path class="arrow" d="M236 318 L264 318" marker-end="url(#fig-az-owners-ar)"/>
+  <path class="arrow" d="M516 144 L544 144" marker-end="url(#fig-az-owners-ar)"/>
+  <path class="arrow" d="M692 232 L692 248" marker-end="url(#fig-az-owners-ar)"/>
+
+  <rect class="danger" x="24" y="388" width="812" height="48" rx="7"/>
+  <text class="h w" x="44" y="410">Two declarers, one ARM ID: the next apply decides which one wins.</text>
+  <text class="w" x="44" y="428">Both plans look clean. Neither plan shows the other root.</text>
+</svg></div>
+<h2 id="import-a-bounded-resource-and-inspect-its-canonical-id">Import a Bounded Resource and Inspect Its Canonical ID</h2>
+<p><strong>Bound the set before you bound the risk.</strong> One resource group, ten to twenty objects, and nothing whose replacement would lose data. A bounded import is reviewable in one sitting; a subscription-wide sweep produces a plan nobody reads and a rollback nobody can execute.</p>
+<p><strong>The canonical ID is the ARM path.</strong> It starts with the subscription, then the resource group, then the provider namespace, type and name; child resources append further type and name pairs. Portal URLs, template functions and CLI output should all reduce to that same path before you paste anything into a resource block.</p>
+<p><strong>Casing is compared loosely and stored literally.</strong> ARM resolves identifiers case-insensitively, but Terraform keeps the string the API returned. Importing with different case can therefore surface a one-time diff in arguments that are compared literally, even though the object in Azure never changed.</p>
+<p><strong>Name rules belong to the service.</strong> Storage account names are three to twenty-four lowercase letters and digits; resource group names keep the casing they were created with. A syntactically plausible ID is not a valid one, so check the name shape before the import rather than debugging it after.</p>
+<p><strong>Import support is per resource and per provider version.</strong> Each resource page has an Import section naming the identifier shape: some take a full ARM ID, some a name, some a composite. Read the section for 5.13.0, not the one you remember from an older release.</p>
+<p><strong>Terraform 1.17 gives you a reviewable entry point.</strong> An <code>import</code> block names the destination address and the identifier in configuration, so the change is reviewed like any other. The older CLI import still works for one object, but it mutates state and leaves nothing behind for a reviewer.</p>
+<p><strong>Configuration generation is a draft, not a resource.</strong> The generated HCL matches the live API rather than your naming or module conventions, and it can contain literal secrets. Read it line by line, move sensitive values to a reference, and treat every generated argument as unconfirmed.</p>
+<p><strong>Import to the final address.</strong> A temporary address followed by a <code>moved</code> block doubles the review and leaves an intermediate state other tooling can observe. Decide the module path and resource name first, then confirm the address appears exactly once in the plan.</p>
+<p><strong>Inspect the stored ID before you trust the plan.</strong> The state view prints the identifier exactly as recorded, and a read of the same path in Azure prints the canonical casing. If the two differ by one segment, you imported the wrong object; if they differ only by case, fix the configuration before the next apply.</p>
+<p><strong>Import the companions in the same set.</strong> An account without its container, diagnostic setting, lock and role assignment is half-owned: the next plan proposes to create those companions, and a create against an existing object fails. Import them together or record them as external in the register.</p>
+<p><strong>A successful import is not a clean plan.</strong> Import records the object; the next plan compares configuration with the live API. Missing arguments, provider defaults and server-side normalisation all appear as a diff, and the baseline you want is no change except ones you named in advance.</p>
+<p>Table 2 gives the ID shapes an importer actually has to recognise.</p>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Scope</th><th>Canonical shape</th><th>Segment discipline</th></tr></thead><tbody><tr><td>Tenant</td><td><code>/providers/Microsoft.Management/managementGroups/{name}</code></td><td>Management group name, not display name</td></tr><tr><td>Subscription</td><td><code>/subscriptions/{subscriptionId}</code></td><td>GUID, no resource group segment</td></tr><tr><td>Resource group</td><td><code>/subscriptions/{subscriptionId}/resourceGroups/{name}</code></td><td>Name keeps creation casing</td></tr><tr><td>Resource</td><td><code>.../providers/{namespace}/{type}/{name}</code></td><td>Namespace is case-insensitive, type is not free text</td></tr><tr><td>Child resource</td><td><code>.../{type}/{name}/{childType}/{childName}</code></td><td>Every parent segment stays in the path</td></tr><tr><td>Extension</td><td>Parent ID + <code>/providers/Microsoft.Authorization/...</code></td><td>Scope is whatever parent the ID starts with</td></tr></tbody></table></div>
+<p>Figure 3 traces the import loop and the three ways a plan can answer back.</p>
+<div class="mermaid-container"><div class="mermaid-label">Import a Bounded Resource and Inspect Its Canonical ID</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["Pick 10 to 20 objects in one resource group"] --> B["Read the canonical ARM ID"]
+    B --> C{"Import documented for 5.13.0?"}
+    C -->|"no"| C1["Keep it external or recreate deliberately"]
+    C -->|"yes"| D["Write the block at its final address"]
+    D --> E["Import block with the ARM ID"]
+    E --> F["terraform plan"]
+    F --> G{"Result for the imported address"}
+    G -->|"not found"| G1["Wrong tenant, subscription or casing"]
+    G -->|"already managed"| G2["Another address or another root owns it"]
+    G -->|"replacement"| G3["Configuration does not match the object"]
+    G -->|"in-place diff"| G4["Encode the real value, then plan again"]
+    G -->|"no changes"| H["Apply, then remove the import block"]
+    G1 --> B
+    G2 --> C1
+    G3 --> D
+    G4 --> D
+    H --> I["Refactor with moved and removed blocks"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,E,F primary;
+    class B,C,D secondary;
+    class G,H,I ok;
+    class C1,G1,G3 danger;
+    class G2,G4 warn;
+</pre></div>
+<p>Table 3 maps the answers to the action that keeps the import reversible.</p>
+<div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Result after import</th><th>What it means</th><th>Next action</th></tr></thead><tbody><tr><td><code>not found</code></td><td>Wrong tenant, subscription or casing, or the object was deleted</td><td>Re-read the ID from the API, do not guess</td></tr><tr><td><code>already managed</code></td><td>Another address or another state owns it</td><td>Find that owner; never import over it</td></tr><tr><td>Replacement proposed</td><td>Configuration disagrees with an immutable argument</td><td>Fix the block, or import to a different address</td></tr><tr><td>In-place diff</td><td>A default or server-side normalisation differs</td><td>Encode the real value and re-plan</td></tr><tr><td>No changes</td><td>Configuration matches the object</td><td>Apply once, then delete the import block</td></tr></tbody></table></div>
+<p><strong>A failed import is cheaper than a duplicate create.</strong> The import writes state only; it never changes Azure. If the plan after import proposes a replacement, the object was not what you thought it was, and stopping there costs nothing but a review cycle.</p>
+<h2 id="review-provider-features-defaults-and-deprecations">Review Provider Features, Defaults and Deprecations</h2>
+<p><strong>Pin the pair, not just the provider.</strong> Terraform 1.17.1 and azurerm 5.13.0 are the tested pair for this article, and the lock file records hashes for every platform the pipeline uses. A runner on a different architecture that initialises without those hashes silently swaps the binary.</p>
+<p><strong>A major upgrade is a three-part review.</strong> The binary changes, the schema changes, and the plan changes. Read the upgrade guide for provider-level behaviour, then the release notes between your pin and the target, then run the new provider on a branch against a non-production state and diff the plans.</p>
+<p><strong>Registration is the change most likely to break an apply.</strong> In 5.x the provider registers nothing by default, where 4.x registered a legacy set. A subscription that relied on that implicit registration now fails at apply with an unregistered-namespace error unless the set or the exact namespaces are declared.</p>
+<p><strong>Validation moved later, not away.</strong> The enhanced-validation controls now sit inside the features block and default to disabled, so an unsupported location or namespace is rejected by Azure at apply instead of by the provider at plan. Enabling preflight can pull some policy and quota failures back to plan time, but only for the resources it supports.</p>
+<p><strong>Removals fail fast; default changes do not.</strong> A removed argument is a validation error before any API call. A changed default, or a block that stops being computed, appears as an in-place update that can quietly disable a feature you believed was on.</p>
+<p><strong>The features block is operational policy.</strong> Resource-group deletion protection defaults on, Key Vault purge-on-destroy defaults on, and storage data-plane checks default on. Each default decides what a destroy is allowed to do, so review it with the resource rather than once at bootstrap.</p>
+<p><strong>Two flags decide the shape of a failure.</strong> Persisting the ID before polling records a failed create as tainted instead of absent; skipping the import check lets a create overwrite an existing object. The first changes your recovery path, the second can destroy data, and neither belongs in a change made to silence an error.</p>
+<p><strong>Sort the plan into four buckets.</strong> Refresh noise re-reads computed values, normalisation rewrites a representation, address changes belong in <code>moved</code> blocks, and replacement is the only bucket that can cause an outage. A replacement needs a named reason in the change record, not just a count.</p>
+<p>Table 4 lists the 5.0 changes most likely to appear in a first plan after the upgrade.</p>
+<div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Change in 5.x</th><th>What you see</th><th>Review action</th></tr></thead><tbody><tr><td>Registration defaults to <code>none</code></td><td>Apply fails on an unregistered namespace</td><td>Declare the provider namespaces or choose a set</td></tr><tr><td><code>skip_provider_registration</code> removed</td><td>Validation error in the provider block</td><td>Replace it with the registration arguments</td></tr><tr><td>Enhanced validation moves into features</td><td>Invalid location passes plan, fails apply</td><td>Enable location checks or accept later failure</td></tr><tr><td>Key Vault <code>rbac_authorization_enabled</code> required</td><td>Validation error where the old argument was used</td><td>Set the new argument explicitly</td></tr><tr><td>AKS node provisioning profile required</td><td>Validation error on an existing cluster block</td><td>Add the block and confirm no replacement</td></tr><tr><td>ACR encryption no longer computed</td><td>Plan proposes removing encryption entirely</td><td>Declare the block explicitly, or accept and verify</td></tr><tr><td>Application Insights booleans inverted</td><td>Validation error on the old inverted name</td><td>Rename the argument and invert the value</td></tr><tr><td>App Service legacy resources removed</td><td>Unknown resource type at plan</td><td>Migrate to the current web app resources</td></tr></tbody></table></div>
+<p><strong>API versions move with the provider, not with your configuration.</strong> A release upgrades the API version behind a resource, which can change a server-side default, a validation rule or a computed field. That is why the plan, not the changelog, is the final authority on what an upgrade does.</p>
+<h2 id="run-scoped-federated-pipelines-with-protected-plans">Run Scoped Federated Pipelines with Protected Plans</h2>
+<p><strong>Federation replaces the stored secret.</strong> A GitHub or Azure DevOps workload presents a short-lived OIDC token, and the app registration's federated credential restricts the repository, branch or environment allowed to present it. Nothing long-lived is stored, and deleting the credential is the off switch.</p>
+<p><strong>Plan and apply should not share an identity.</strong> The plan identity reads the target scope and the state container; the apply identity writes both. Splitting them means a pull-request plan cannot change infrastructure even if someone edits the workflow file. An apply that creates role assignments also needs a role-administration permission, which Contributor does not include.</p>
+<p><strong>The state container is part of the trust boundary.</strong> State holds resource IDs, outputs and often sensitive values, so the blob container gets its own role assignment and one key per root. The blob lease is the lock, so a second apply waits or fails instead of interleaving.</p>
+<p><strong>The saved plan is the approval unit.</strong> Write the plan to a file, render its JSON, hash both, and store them with short retention. Approvers approve that hash and the apply job downloads exactly that artefact; a workflow that re-plans after approval has approved a different change.</p>
+<p><strong>Immutable inputs close the gap between review and apply.</strong> Apply from a commit SHA with the committed lock file, not a moving branch head. Record the Terraform version, the provider version, the plan hash, the identity that applied, and the digest of any application artefact the plan references.</p>
+<p><strong>Serialise per state key and never cancel an apply.</strong> A concurrency group keyed on the backend key lets one run finish before the next starts; cancel-in-progress turns a slow apply into a partial one. A held lock is a queue signal, not a reason to force-unlock.</p>
+<p><strong>A scheduled read-only plan is the drift alarm.</strong> Run it with the plan identity, treat exit code two as "changes exist", and route the result to the owner instead of auto-applying. The same run proves the pipeline still authenticates after a credential rotation.</p>
+<p>Table 5 assigns each stage the smallest identity that can do its job.</p>
+<div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Stage</th><th>Identity</th><th>Scope and role</th><th>Output</th></tr></thead><tbody><tr><td>Plan</td><td>Plan app registration</td><td>Reader on the target, state blob reader</td><td>Plan file, JSON, hash</td></tr><tr><td>Approve</td><td>Human reviewer</td><td>No Azure role</td><td>Approval naming the hash</td></tr><tr><td>Apply</td><td>Apply app registration</td><td>Contributor on the target, role admin when needed, state blob contributor</td><td>Applied plan and exit code</td></tr><tr><td>Verify</td><td>Plan app registration</td><td>Same as plan</td><td>No-change plan and evidence</td></tr></tbody></table></div>
+<p>Figure 4 shows the gates in order, and Figure 5 contrasts the same pipeline with and without them.</p>
+<div class="mermaid-container"><div class="mermaid-label">Run Scoped Federated Pipelines with Protected Plans</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["Reviewed commit SHA and lock file"] --> B["Plan job with the read identity"]
+    B --> C["Save plan, JSON and SHA-256"]
+    C --> D{"Approval for that hash?"}
+    D -->|"no"| D1["Stop before apply credentials"]
+    D -->|"yes"| E["Apply job behind the environment gate"]
+    E --> F["Queue per state key"]
+    F --> G{"Blob lease acquired?"}
+    G -->|"no"| G1["Wait or fail, never force-unlock"]
+    G -->|"yes"| H["Apply the downloaded plan"]
+    H --> I{"Apply completed?"}
+    I -->|"no"| I1["Partial state, reconcile with a fresh plan"]
+    I -->|"yes"| J["Verify with a no-change plan"]
+    J --> K["Publish hash, versions and identity"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,C,H primary;
+    class B,E,F secondary;
+    class G,J,K ok;
+    class D1,G1,I1 danger;
+    class D,I warn;
+</pre></div>
+<div class="text-center my-4"><svg viewBox="0 0 860 450" width="100%" role="img" aria-labelledby="fig-az-pipeline-title fig-az-pipeline-desc" id="fig-az-pipeline" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-az-pipeline-title">Unprotected and protected delivery paths for one AzureRM state</title>
+  <desc id="fig-az-pipeline-desc">The left path plans on a laptop, approves nothing immutable and lets two applies compete, ending in a forced unlock and partial state. The right path plans from a commit SHA with a read identity, stores a hashed plan, approves that hash, applies behind an environment gate, queues on the blob lease and publishes evidence.</desc>
+  <style>
+#fig-az-pipeline text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-az-pipeline .cap {font-size:15px;font-weight:700}
+#fig-az-pipeline .h {font-size:13px;font-weight:600}
+#fig-az-pipeline .w {fill:#ffffff}
+#fig-az-pipeline .sub {fill:#e8eef4}
+#fig-az-pipeline .note {fill:#5a6e82}
+#fig-az-pipeline .bad {fill:#BF092F}
+#fig-az-pipeline .good {fill:#16476A}
+#fig-az-pipeline .badrow {fill:#BF092F;fill-opacity:0.10;stroke:#BF092F}
+#fig-az-pipeline .goodrow {fill:#3B9797;fill-opacity:0.12;stroke:#3B9797}
+#fig-az-pipeline .warn {fill:#c4873b;fill-opacity:0.16;stroke:#c4873b}
+#fig-az-pipeline .arrow {fill:none;stroke:#5a6e82;stroke-width:1.6}
+  </style>
+  <defs>
+    <marker id="fig-az-pipeline-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5a6e82"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="860" height="450" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="30">Same root, two delivery paths</text>
+
+  <rect class="bad" x="24" y="50" width="378" height="34" rx="7"/>
+  <text class="h w" x="42" y="72">Unprotected</text>
+
+  <rect class="badrow" x="24" y="94" width="378" height="48" rx="6"/>
+  <text x="42" y="114">Plan on a laptop, apply from CI</text>
+  <text class="note" x="42" y="132">different inputs, unreviewed diff</text>
+
+  <rect class="badrow" x="24" y="150" width="378" height="48" rx="6"/>
+  <text x="42" y="170">One identity for plan and apply</text>
+  <text class="note" x="42" y="188">a pull request can write</text>
+
+  <rect class="badrow" x="24" y="206" width="378" height="48" rx="6"/>
+  <text x="42" y="226">Two applies, no queue</text>
+  <text class="note" x="42" y="244">one waits, one breaks the lease</text>
+
+  <rect class="badrow" x="24" y="262" width="378" height="48" rx="6"/>
+  <text x="42" y="282">Cancel the slow run</text>
+  <text class="note" x="42" y="300">partial state, no evidence</text>
+
+  <rect class="bad" x="24" y="320" width="378" height="34" rx="7"/>
+  <text class="h w" x="42" y="342">Result: a state nobody can explain</text>
+
+  <path class="arrow" d="M410 200 L438 200" marker-end="url(#fig-az-pipeline-ar)"/>
+
+  <rect class="good" x="458" y="50" width="378" height="34" rx="7"/>
+  <text class="h w" x="476" y="72">Protected</text>
+
+  <rect class="goodrow" x="458" y="94" width="378" height="48" rx="6"/>
+  <text x="476" y="114">Commit SHA plus committed lock</text>
+  <text class="note" x="476" y="132">the inputs are immutable</text>
+
+  <rect class="goodrow" x="458" y="150" width="378" height="48" rx="6"/>
+  <text x="476" y="170">Read identity plans, write applies</text>
+  <text class="note" x="476" y="188">least privilege per stage</text>
+
+  <rect class="goodrow" x="458" y="206" width="378" height="48" rx="6"/>
+  <text x="476" y="226">Hashed plan, approved by hash</text>
+  <text class="note" x="476" y="244">the artefact is the approval unit</text>
+
+  <rect class="goodrow" x="458" y="262" width="378" height="48" rx="6"/>
+  <text x="476" y="282">Queue per state key, then lease</text>
+  <text class="note" x="476" y="300">one writer, never cancelled</text>
+
+  <rect class="good" x="458" y="320" width="378" height="34" rx="7"/>
+  <text class="h w" x="476" y="342">Result: plan hash, versions, identity</text>
+
+  <rect class="warn" x="24" y="370" width="812" height="30" rx="6"/>
+  <text x="42" y="390">A cancelled apply is a partial apply: the lease releases, the state does not roll back.</text>
+
+  <rect x="24" y="408" width="812" height="30" rx="6" fill="#ffffff" stroke="#132440"/>
+  <text x="42" y="428">The lease serialises one state. The register stops two roots from declaring one ARM ID.</text>
+</svg></div>
+<h2 id="recover-a-partial-apply-without-blindly-repeating-it">Recover a Partial Apply Without Blindly Repeating It</h2>
+<p><strong>A partial apply is a normal failure, not a corrupted state.</strong> Terraform stops at the first error; resources completed before it are recorded, and the failing one is either absent or present and tainted. The exit code is non-zero and the saved plan can no longer be resumed.</p>
+<p><strong>Never re-apply the old plan file.</strong> It describes a graph that no longer matches reality. Run a fresh plan, read what it proposes for the addresses that did land, and treat any create against an object that already exists as an import candidate rather than a retry.</p>
+<p><strong>Diagnose the layer before touching state.</strong> A control-plane rejection, a data-plane authorisation failure, a policy denial, a quota limit and a management lock all stop the same graph but need different responses. The error code names the layer; the plan summary does not.</p>
+<p><strong>RBAC propagation explains the confusing 403.</strong> A role assignment can be written while the data-plane token still lacks it, and a newly created service principal can take time to replicate. Retry with backoff, set the principal type when the caller is ABAC-constrained, and do not recreate the assignment.</p>
+<p><strong>Private networking fails after the control plane succeeds.</strong> A private endpoint, its DNS zone group and the account's public-access setting form one unit; changing them in separate applies can leave a resource that exists but cannot be reached. Keep the endpoint and the DNS link in the same change as the consumer.</p>
+<p><strong>Retention changes what destroy means.</strong> Key Vault soft delete and purge protection keep a deleted vault for the retention period, so recreating the same name fails until it is recovered or purged; resource-group deletion protection refuses to remove a group that still holds resources. Both are correct behaviour and both look like a stuck apply.</p>
+<p><strong>Reconcile in three passes.</strong> List state to see which addresses are recorded, refresh to learn what the APIs hold, then decide per address: keep and import, forget with a <code>removed</code> block that disables destroy, or replace deliberately. A tainted object is a replace decision, not an import.</p>
+<p><strong>Close with evidence, not relief.</strong> Confirm the final plan is empty, the identifiers you meant to keep are unchanged, retained data still exists, and temporary roles, locks and artefacts are gone. Attach the plan hash and the verification output to the change record.</p>
+<p>Table 6 sorts the common Azure failures by the layer that has to answer them.</p>
+<div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Symptom</th><th>Layer</th><th>First read</th><th>Safe next action</th></tr></thead><tbody><tr><td><code>403</code> after a role assignment was created</td><td>Data plane, RBAC propagation</td><td>Activity log plus a direct token test</td><td>Wait and retry with backoff; keep the assignment</td></tr><tr><td><code>RequestDisallowedByPolicy</code> at apply</td><td>Azure Policy</td><td>Policy assignment and the denied field</td><td>Change the configuration or request an exemption</td></tr><tr><td><code>409 ScopeLocked</code> on delete</td><td>Management lock</td><td>Locks on the group and the resource</td><td>Remove the lock through its own change</td></tr><tr><td>Name already exists after a destroy</td><td>Soft delete or retention</td><td>Deleted-vault and deleted-blob listings</td><td>Recover or wait, never rename to dodge it</td></tr><tr><td>Endpoint exists, name resolution fails</td><td>Private DNS</td><td>Zone link and the record set</td><td>Recreate the link, then re-plan the consumer</td></tr></tbody></table></div>
+<p>Figure 6 is the lab that produces all three failure shapes on purpose, in a disposable subscription.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Recover a Partial Apply Without Blindly Repeating It</h4><p><strong>Status: design-only.</strong> No Azure subscription was touched for this article, and none of the commands below was run here. Use a disposable subscription and treat every identifier as a placeholder.</p>
+<p><strong>Prerequisites.</strong> Terraform CLI 1.17.1, hashicorp/azurerm 5.13.0, Azure CLI, one resource group you can delete, and a CI principal whose role assignments you may edit. No stored secret is needed because the lab assumes federated credentials.</p>
+<p><strong>Minimal setup.</strong> One root containing a resource group, a storage account, one container, a role assignment granting the runner blob data access, and a management lock on the resource group. Keep resource-group deletion protection at its default of true.</p>
+<ol><li>Apply the baseline and confirm the next plan is empty.</li><li>Record each address and its canonical ID, then compare the casing with the API.</li><li>Downgrade the runner's blob role to read-only and apply, then confirm the plan is empty.</li><li>Add a second container and apply, so the only change is the data-plane write.</li><li>Record the exit code, then list state and run a fresh plan.</li><li>Restore the writer role, plan again, apply the new plan, and confirm it is empty.</li><li>Remove the private DNS zone link, then disable public network access in a separate change and plan again.</li><li>Destroy with the group lock in place, then remove the lock and destroy again.</li></ol>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Address after step 4</th><th>State</th><th>API reality</th><th>Correct action</th></tr></thead><tbody><tr><td>Resource group and account</td><td>Recorded</td><td>Exist and unchanged</td><td>Leave them alone</td></tr><tr><td>First container</td><td>Recorded</td><td>Exists</td><td>Leave it alone</td></tr><tr><td>Second container</td><td>Absent</td><td>Does not exist</td><td>Re-apply once the writer role is restored</td></tr><tr><td>Role assignment</td><td>Recorded, changed outside Terraform</td><td>Read-only instead of read-write</td><td>Restore it as its own reviewed change</td></tr></tbody></table></div>
+<p><strong>Expected observation.</strong> Step 4 exits non-zero after the refresh succeeds and the data-plane write fails, which is the signature of an authorisation or propagation problem rather than a bad plan. Step 7 fails on name resolution while the endpoint still exists, because the zone link is gone. Step 8 removes the children and stops at the locked group, leaving an empty group rather than lost data.</p>
+<p><strong>Failure check.</strong> If the fresh plan in step 5 wants to create the account, state was never written for an object that exists; import it instead of applying a duplicate. If the account appears as tainted, the create was recorded before polling finished; replace it deliberately. If step 4 succeeds on the first attempt, the role change had not propagated yet; retry before concluding the configuration is correct.</p>
+<p><strong>Cost and cleanup.</strong> A small storage account, one container and a lock cost cents for the session. Remove the lock, run destroy again to clean the empty group, confirm the account and container are gone, delete the private endpoint and DNS records, then remove the lab state and the temporary role assignment.</p></div>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Azure Edge and Governance: Front Door, DNS, Monitor and Policy</h5><p class="text-muted small mb-2">Coordinate delivery policy, telemetry and Azure administrative controls around observable requirements</p><a href="azure-front-door-monitor-policy.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">Terraform in CI/CD: Review Once, Apply Deliberately</h5><p class="text-muted small mb-2">Build a team workflow around reviewed configuration, protected plans, scoped identities and serialized applies</p><a href="team-cicd-plan-apply.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+<!-- Series Previous/Next Navigation --><div class="series-nav"><a href="azure-front-door-monitor-policy.html" class="series-nav-item prev"><span class="nav-label"><i class="fas fa-arrow-left me-1"></i>Previous</span><span class="nav-title">Azure Edge and Governance: Front Door, DNS, Monitor and Policy</span></a></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

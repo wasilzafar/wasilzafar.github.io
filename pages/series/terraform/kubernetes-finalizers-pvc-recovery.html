@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Trace finalizer/controller/cloud-resource dependencies through a controlled provider-specific rehearsal." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, Kubernetes, hashicorp/kubernetes, Kubernetes Deep Dive" />
+    <meta property="og:title" content="Kubernetes Deep Dive: Finalizers, Persistent Data and Failed Teardown" />
+    <meta property="og:description" content="Trace finalizer/controller/cloud-resource dependencies through a controlled provider-specific rehearsal" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/kubernetes-finalizers-pvc-recovery.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/kubernetes-finalizers-pvc-recovery-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/kubernetes-finalizers-pvc-recovery-tw.jpg" />
+
+    <title>Kubernetes Deep Dive: Finalizers, Persistent Data and Failed Teardown - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/kubernetes-finalizers-pvc-recovery.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">Kubernetes Deep Dive: Finalizers, Persistent Data and Failed Teardown</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>26 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Trace finalizer/controller/cloud-resource dependencies through a controlled provider-specific rehearsal</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#a-stuck-delete-can-protect-external-state" onclick="closeNav()">A Stuck Delete Can Protect External State</a></li><li><a href="#inspect-pvc-pv-and-storage-reclaim-decisions" onclick="closeNav()">Inspect PVC, PV and Storage Reclaim Decisions</a></li><li><a href="#restore-the-missing-controller-or-access-path-first" onclick="closeNav()">Restore the Missing Controller or Access Path First</a></li><li><a href="#rehearse-recovery-with-disposable-data" onclick="closeNav()">Rehearse Recovery with Disposable Data</a></li><li><a href="#close-the-incident-with-cluster-and-cloud-inventory" onclick="closeNav()">Close the Incident with Cluster and Cloud Inventory</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="a-stuck-delete-can-protect-external-state">A Stuck Delete Can Protect External State</h2>
+<p><strong>A destroy that hangs is usually a delete being done correctly, one layer at a time.</strong> A pipeline job fails with a timeout, the namespace stays in Terminating, and the storage bill keeps climbing. Nothing in the cluster is corrupt. The API is waiting for a controller to finish a promise it made when the object was created.</p>
+<p><strong>Kubernetes deletion is a two-phase handshake, not a removal.</strong> The API server stamps the object with a deletion timestamp and leaves it readable; the object disappears only when every finalizer in its list has been removed. Each finalizer names a component that still owes cleanup work on something the API server cannot see.</p>
+<p><strong>The design exists because objects are not self-contained.</strong> A claim stands for a mounted filesystem, a volume stands for a cloud disk, and a namespace stands for a set of objects that may include custom resources owned by an operator. Deleting the API object first and cleaning up second would orphan the real thing every time a controller was slow or absent.</p>
+<p><strong>A grace period is not a finalizer, and the difference explains why waiting never helps.</strong> A grace period is a countdown for a process to shut down and it applies to pods; a finalizer is an unbounded condition that no clock can expire. When a teardown hangs for hours, the timeout is already irrelevant, and a longer timeout only postpones the same failure.</p>
+<p><strong>The stuck state is therefore evidence, not a bug report.</strong> A namespace in Terminating with one remaining finalizer is telling you which link failed. The mistake is to read the hang as "Kubernetes will not let go" and reach straight for the finalizer list, because that list is the only record of what still needs to happen.</p>
+<p><strong>Four different operations are called "delete" in this story, and only one of them touches bytes.</strong></p>
+<div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Layer</th><th>Who performs it</th><th>What "delete" means here</th><th>What proves it happened</th></tr></thead><tbody><tr><td>Terraform delete</td><td>the provider, during apply</td><td>a request to the API plus a waiter; the state entry is dropped only after the API stops returning the object</td><td>the next plan no longer proposes the resource</td></tr><tr><td>Kubernetes delete</td><td>the API server</td><td>a deletion timestamp is set and the object stays readable in Terminating</td><td>the object is still listed, with a timestamp</td></tr><tr><td>Controller cleanup</td><td>whichever component owns the finalizer</td><td>detach the volume, delete the disk, release an address, drain a shard</td><td>the finalizer disappears from the list</td></tr><tr><td>Cloud delete</td><td>the CSI driver or cloud controller</td><td>the volume or load balancer is removed in the account</td><td>the resource is absent from cloud inventory</td></tr></tbody></table></div>
+<p><strong>Terraform's delete is the shallowest of the four.</strong> The provider sends the request, then polls until the object is gone or the timeout expires. A timeout fails the apply while leaving the object in the cluster and the entry in state, which is why the next plan proposes the same destroy again instead of showing a clean slate.</p>
+<p><strong>The Kubernetes delete is the only layer you can inspect while it is stuck.</strong> A terminating object remains addressable, so its finalizers, owner references and events are all readable. That is the layer that explains why the wait has not ended; the Terraform error message only reports that it has not.</p>
+<p><strong>The cloud delete is the layer nobody watches.</strong> A disk can outlive every object that referenced it, and the only witness is the account's own inventory. Figure 1 orders the handshake across all four owners so the point of failure has a name.</p>
+<div class="mermaid-container"><div class="mermaid-label">A Stuck Delete Can Protect External State</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+sequenceDiagram
+    autonumber
+    participant TF as Terraform apply
+    participant API as API server
+    participant OWN as Finalizer owner
+    participant CSI as CSI driver
+    participant CLOUD as Cloud volume API
+    TF->>API: DELETE namespace
+    API-->>TF: accepted, object Terminating
+    Note over API,OWN: The request returned.<br/>The work did not finish.
+    API->>OWN: start namespace cleanup
+    OWN->>API: delete the remaining PVC
+    API-->>OWN: object stays Terminating,<br/>consumer still mounts it
+    OWN->>API: delete the PV, Delete policy
+    API->>CSI: PV marked for deletion
+    CSI->>CLOUD: DeleteVolume
+    CLOUD-->>CSI: volume removed
+    CSI->>API: remove provisioner finalizer
+    API-->>OWN: PV gone
+    OWN->>API: remove last finalizer
+    API-->>TF: object no longer exists
+    Note over TF,CLOUD: Terraform sees success only after<br/>every promise above is kept.
+</pre></div>
+<p><strong>Each link fails on its own, and the failure looks different from the outside.</strong> Terraform reports a timeout for all of them. The cluster shows a terminating object for three of them. Only the cloud inventory shows the fourth. Figure 2 puts the chain in one frame and marks the four cut points.</p>
+<div class="text-center my-4"><svg viewBox="0 0 780 470" width="100%" role="img" aria-labelledby="fig-kdd2-chain-title fig-kdd2-chain-desc" id="fig-kdd2-chain" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-kdd2-chain-title">Four owners in one delete, and what a failure at each link looks like</title>
+  <desc id="fig-kdd2-chain-desc">Terraform sends a delete request and waits. The API server sets a deletion timestamp and keeps the object readable. A finalizer owner performs the external cleanup, and the CSI driver calls the cloud volume API. Under every link sits the observation that proves that link is the one that stopped: the state entry survives, the object stays terminating, the finalizer never clears, or the disk outlives the object.</desc>
+  <style>
+#fig-kdd2-chain text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-kdd2-chain .cap {font-size:15px;font-weight:700}
+#fig-kdd2-chain .sub {font-size:12px;fill:#5a6e82}
+#fig-kdd2-chain .h {font-size:13px;font-weight:700}
+#fig-kdd2-chain .w {fill:#ffffff}
+#fig-kdd2-chain .m {fill:#5a6e82}
+#fig-kdd2-chain .ln {fill:none;stroke:#132440;stroke-width:1.6}
+#fig-kdd2-chain .cut {fill:#BF092F;fill-opacity:0.08;stroke:#BF092F;stroke-dasharray:5 4}
+#fig-kdd2-chain .bad {fill:#BF092F}
+  </style>
+  <defs>
+    <marker id="kdd2-chain-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="780" height="470" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="20" y="30">One delete, four owners, four different failures</text>
+  <text class="sub" x="20" y="50">Read the failure from the outside in: state, object, finalizer, account.</text>
+
+  <rect x="18" y="76" width="168" height="78" rx="7" fill="#132440"/>
+  <text class="h w" x="32" y="100">TERRAFORM</text>
+  <text class="w" x="32" y="120">sends DELETE</text>
+  <text class="w" x="32" y="138">then waits for absence</text>
+
+  <rect x="210" y="76" width="168" height="78" rx="7" fill="#16476A"/>
+  <text class="h w" x="224" y="100">API SERVER</text>
+  <text class="w" x="224" y="120">sets deletion</text>
+  <text class="w" x="224" y="138">timestamp, keeps object</text>
+
+  <rect x="402" y="76" width="168" height="78" rx="7" fill="#3B9797"/>
+  <text class="h w" x="416" y="100">FINALIZER OWNER</text>
+  <text class="w" x="416" y="120">does the external</text>
+  <text class="w" x="416" y="138">cleanup work</text>
+
+  <rect x="594" y="76" width="168" height="78" rx="7" fill="#16476A"/>
+  <text class="h w" x="608" y="100">CLOUD API</text>
+  <text class="w" x="608" y="120">deletes the disk</text>
+  <text class="w" x="608" y="138">or the address</text>
+
+  <line class="ln" x1="188" y1="115" x2="206" y2="115" marker-end="url(#kdd2-chain-arrow)"/>
+  <line class="ln" x1="380" y1="115" x2="398" y2="115" marker-end="url(#kdd2-chain-arrow)"/>
+  <line class="ln" x1="572" y1="115" x2="590" y2="115" marker-end="url(#kdd2-chain-arrow)"/>
+
+  <rect class="cut" x="18" y="186" width="168" height="92" rx="7"/>
+  <text class="h bad" x="32" y="210">CUT ONE</text>
+  <text x="32" y="232">state keeps the resource</text>
+  <text x="32" y="250">the same destroy returns</text>
+  <text class="m" x="32" y="268">read the error, not a plan</text>
+
+  <rect class="cut" x="210" y="186" width="168" height="92" rx="7"/>
+  <text class="h bad" x="224" y="210">CUT TWO</text>
+  <text x="224" y="232">object stays readable</text>
+  <text x="224" y="250">with a deletion stamp</text>
+  <text class="m" x="224" y="268">describe it, do not patch</text>
+
+  <rect class="cut" x="402" y="186" width="168" height="92" rx="7"/>
+  <text class="h bad" x="416" y="210">CUT THREE</text>
+  <text x="416" y="232">a finalizer never clears</text>
+  <text x="416" y="250">its owner is gone</text>
+  <text class="m" x="416" y="268">name the component first</text>
+
+  <rect class="cut" x="594" y="186" width="168" height="92" rx="7"/>
+  <text class="h bad" x="608" y="210">CUT FOUR</text>
+  <text x="608" y="232">disk outlives object</text>
+  <text x="608" y="250">the bill is the witness</text>
+  <text class="m" x="608" y="268">inventory the account</text>
+
+  <line class="ln" x1="102" y1="158" x2="102" y2="182" marker-end="url(#kdd2-chain-arrow)"/>
+  <line class="ln" x1="294" y1="158" x2="294" y2="182" marker-end="url(#kdd2-chain-arrow)"/>
+  <line class="ln" x1="486" y1="158" x2="486" y2="182" marker-end="url(#kdd2-chain-arrow)"/>
+  <line class="ln" x1="678" y1="158" x2="678" y2="182" marker-end="url(#kdd2-chain-arrow)"/>
+
+  <rect x="18" y="308" width="744" height="52" rx="6" fill="#c4873b" fill-opacity="0.16" stroke="#c4873b"/>
+  <text class="h" x="32" y="330">A teardown is complete only when the last link returned success.</text>
+  <text x="32" y="348">A timeout tells you the chain stopped. It never tells you where.</text>
+
+  <rect x="18" y="374" width="744" height="52" rx="6" fill="#BF092F" fill-opacity="0.08" stroke="#BF092F"/>
+  <text class="h bad" x="32" y="396">Removing the finalizer marks links three and four as done.</text>
+  <text x="32" y="414">It does not detach the volume, and it does not delete the disk.</text>
+</svg></div>
+<p><strong>The ordering is the safety property.</strong> Because the object survives until cleanup finishes, a crash leaves a record instead of an orphan. A stuck teardown is the cluster holding that record open for you, and the useful response is to read it.</p>
+<h2 id="inspect-pvc-pv-and-storage-reclaim-decisions">Inspect PVC, PV and Storage Reclaim Decisions</h2>
+<p><strong>Data ownership is decided before deletion, not during it.</strong> Three objects hold three different facts, and only one of them is about the bytes. The claim records who is using the volume, the volume records what happens to the disk when the claim goes, and the class records the policy that was copied at creation.</p>
+<p><strong>Read the claim first, because it tells you whether anything is still using the data.</strong> A terminating claim with the protection finalizer still present has a consumer that has not been removed, and repeating the delete will not change that. The consumer is usually a pod that cannot be evicted, not a claim that refuses to go.</p>
+<p><strong>Read the volume second, because it decides the fate of the disk.</strong> The reclaim policy on the PV is the field that matters, and it was fixed when the volume was provisioned. Editing the StorageClass now changes the next volume, never this one.</p>
+<p><strong>Read the account third, because it is the only witness for the bytes.</strong> A PV can be absent while the cloud disk still exists, and a disk can be absent while a snapshot still holds the data. Neither Kubernetes nor Terraform can answer the question alone.</p>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Read this</th><th>It decides</th><th>It cannot prove</th></tr></thead><tbody><tr><td>claim's finalizer list</td><td>whether a consumer still holds the volume</td><td>that the consumer is healthy</td></tr><tr><td>volume's reclaim policy</td><td>whether the disk follows the claim</td><td>that the driver can reach the cloud API</td></tr><tr><td>volume phase and claim reference</td><td>whether the bytes are reachable from a new claim</td><td>that the filesystem is intact</td></tr><tr><td>cloud volume and snapshot inventory</td><td>whether the bytes still exist anywhere</td><td>that the application can use them</td></tr></tbody></table></div>
+<p><strong>Retain is not recovery, and Delete is not instant.</strong> Retain moves the volume to Released and keeps the disk, but the volume still references the old claim, so a replacement claim waits instead of binding. Delete asks the CSI driver to remove the disk, and that request can sit behind an attach that never completes.</p>
+<p><strong>The protection finalizers are the ones you should never clear by hand.</strong> They exist to stop a delete while something is still mounted, and they remove themselves when that condition ends. Clearing one converts a safety mechanism into a race with the kubelet.</p>
+<p><strong>Deletion protection belongs in configuration, not in a runbook.</strong> A <code>prevent_destroy</code> lifecycle on a claim turns an accidental destroy into a plan error that someone must consciously remove, and the same guard on the namespace covers the objects it owns. The guard is a pause, not a backup.</p>
+<p><strong>The guard has one blind spot worth naming.</strong> A claim produced by a StatefulSet template never appears in state, so no lifecycle block on it can exist, and a namespace destroy removes it without ever planning its deletion. Guard the namespace, and guard the workload's retention policy, because the claim itself has nowhere to put a guard.</p>
+<p><strong>Two fields explain most stuck claims: the consumer and the policy.</strong> If a pod still mounts it, remove the pod. If the policy is Retain, the volume will outlive the claim by design and needs an owner rather than a retry.</p>
+<p>Figure 3 follows the claim's decision path and stops at each branch that leaves the disk behind.</p>
+<div class="mermaid-container"><div class="mermaid-label">Inspect PVC, PV and Storage Reclaim Decisions</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["Claim in Terminating"] --> B{"Which finalizer<br/>remains?"}
+    B -->|"pvc-protection"| C["A pod still mounts<br/>the volume"]
+    B -->|"provisioner"| D["PV delete is waiting<br/>on the cloud call"]
+    B -->|"operator domain"| E["External system<br/>not cleaned up"]
+    C --> F["Remove the consumer,<br/>then re-read the claim"]
+    F --> G{"Pod actually gone?"}
+    G -->|"node unreachable"| X1["Pod stuck in Terminating<br/>nothing else can move"]
+    G -->|"yes"| H["Claim deletion completes"]
+    D --> I["Check driver pod,<br/>credentials and attach state"]
+    E --> J["Restore the operator,<br/>then let it finish"]
+    H --> K{"Reclaim policy<br/>on the volume"}
+    K -->|"Delete"| L["Driver removes<br/>the cloud disk"]
+    K -->|"Retain"| M["Volume Released,<br/>disk and bytes remain"]
+    M --> N{"Recover or retire?"}
+    N -->|"recover"| O["New claim bound to<br/>the same volume"]
+    N -->|"retire"| P["Snapshot, verify,<br/>then delete both"]
+    I --> L
+    J --> L
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,B,G,K,N primary;
+    class C,D,E,F,I,J secondary;
+    class H,L,O,P ok;
+    class X1 danger;
+    class M warn;
+</pre></div>
+<p><strong>The branch you take determines what evidence you must collect next.</strong> A protection finalizer needs a consumer check; a provisioner finalizer needs a driver and cloud check; an operator finalizer needs that operator's own records. Table-driven diagnosis beats guessing at the finalizer string.</p>
+<h2 id="restore-the-missing-controller-or-access-path-first">Restore the Missing Controller or Access Path First</h2>
+<p><strong>A finalizer names an owner, so read the name before editing the list.</strong> The prefix is a domain: the core protection controllers, the CSI provisioner, or a vendor operator. Each string answers the question "who has to run for this to finish", and none of them answers "is it safe to remove".</p>
+<p><strong>The most common cause is a controller that is not running.</strong> A namespace whose controller cannot list the resources inside it never leaves Terminating, even when nothing in it has a finalizer. Reinstalling or restarting that controller finishes the job without touching a single object.</p>
+<p><strong>Discovery failures look exactly like stuck finalizers.</strong> A broken aggregated API service, or a CRD whose conversion webhook no longer answers, can stop the namespace controller from enumerating what remains. The namespace then carries a condition that names the failure, which is a far better clue than the object count.</p>
+<p><strong>A webhook can block the delete that would fix it.</strong> When a validating webhook fails closed, the objects that must go first cannot be deleted, and the API error names the webhook. Disabling admission to clear a backlog is a decision with a blast radius, so scope it to the one resource and re-enable it in the same change.</p>
+<p><strong>The cloud-side cause looks like a Kubernetes hang.</strong> If the CSI driver was removed during a cost cleanup, the volume's provisioner finalizer can never clear, because nobody is left to call the cloud API. The fix is to restore the driver, not to remove the finalizer that depends on it.</p>
+<p><strong>Permissions fail more quietly than crashes.</strong> A controller whose service account still exists but whose role binding was removed keeps running and keeps failing. Read its logs for authorization errors before you conclude the object is at fault.</p>
+<div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Symptom</th><th>Likely owner</th><th>First diagnostic</th><th>Do not</th></tr></thead><tbody><tr><td>namespace Terminating, nothing lists inside</td><td>namespace controller</td><td>controller manager health and namespace conditions</td><td>patch the namespace finalizer</td></tr><tr><td>claim Terminating, pod also Terminating</td><td>kubelet and node</td><td>node status and pod events</td><td>delete the claim again</td></tr><tr><td>volume stuck deleting</td><td>CSI provisioner</td><td>driver pod logs and cloud API errors</td><td>clear the provisioner finalizer</td></tr><tr><td>custom resource never goes</td><td>operator</td><td>operator deployment, CRDs, webhook</td><td>delete the CRD to force it</td></tr><tr><td>delete rejected with a webhook name</td><td>admission</td><td>webhook configuration and failure policy</td><td>disable admission cluster-wide</td></tr></tbody></table></div>
+<p><strong>Restoring is usually cheaper than adopting.</strong> Reinstalling a driver or controller is idempotent, it finishes the cleanup the finalizer was waiting for, and it leaves a log that proves the work happened. Manual removal leaves a gap in the record that no later audit can fill.</p>
+<p><strong>Blind removal fails in the direction that costs the most.</strong> Clearing a claim's protection while a node still writes to the volume lets the filesystem disappear under a running process. Clearing a volume's finalizer while the disk is still attached leaves storage that no object accounts for, and neither failure announces itself at the moment of the edit.</p>
+<p><strong>If the owner is permanently retired, removal becomes a decision with a signature.</strong> Confirm the external resource is gone or accepted as lost, remove the finalizer through the API, and record who decided and on what evidence. That is a different act from clearing a list to make a pipeline green.</p>
+<p><strong>For a namespace, Terraform cannot do this at all.</strong> The namespace resource exposes metadata and a couple of settings, not the finalizer list, so the last step is an API-level operation outside the provider. That is a boundary worth knowing before an incident rather than during one.</p>
+<p>Figure 4 separates what configuration can change from what only the cluster or the account can change, and puts the removal decision behind an evidence gate.</p>
+<div class="text-center my-4"><svg viewBox="0 0 780 470" width="100%" role="img" aria-labelledby="fig-kdd2-boundary-title fig-kdd2-boundary-desc" id="fig-kdd2-boundary" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-kdd2-boundary-title">Three scopes of repair and one gate before removing a finalizer</title>
+  <desc id="fig-kdd2-boundary-desc">The Terraform scope can change configuration, lifecycle guards and state, but it cannot clear a namespace finalizer. The cluster scope can restore controllers, admission and RBAC. The cloud scope can confirm whether a disk still exists. All three feed one question: is the external resource gone. If it is not, the correct action is to restore the owner and retry. If it is, removal is a recorded manual decision. A footer warns that removing a finalizer without the gate is a claim, not a cleanup.</desc>
+  <style>
+#fig-kdd2-boundary text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-kdd2-boundary .cap {font-size:15px;font-weight:700}
+#fig-kdd2-boundary .sub {font-size:12px;fill:#5a6e82}
+#fig-kdd2-boundary .h {font-size:12px;font-weight:700}
+#fig-kdd2-boundary .w {fill:#ffffff}
+#fig-kdd2-boundary .m {fill:#5a6e82}
+#fig-kdd2-boundary .ln {fill:none;stroke:#132440;stroke-width:1.5}
+  </style>
+  <defs>
+    <marker id="kdd2-bnd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="780" height="470" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="22" y="30">Where the repair can happen, and where the decision must</text>
+  <text class="sub" x="22" y="50">Most stuck teardowns are fixed in the middle column without touching a finalizer.</text>
+
+  <rect x="20" y="72" width="236" height="150" rx="7" fill="#132440" fill-opacity="0.07" stroke="#132440"/>
+  <text class="h" x="34" y="94">TERRAFORM SCOPE</text>
+  <text x="34" y="118">change configuration</text>
+  <text x="34" y="138">add a destroy guard</text>
+  <text x="34" y="158">refresh or remove state</text>
+  <text class="m" x="34" y="186">Cannot clear a namespace</text>
+  <text class="m" x="34" y="204">finalizer. Not in the schema.</text>
+
+  <rect x="272" y="72" width="236" height="150" rx="7" fill="#16476A" fill-opacity="0.09" stroke="#16476A"/>
+  <text class="h" x="286" y="94">CLUSTER SCOPE</text>
+  <text x="286" y="118">restart the controller</text>
+  <text x="286" y="138">repair discovery or a webhook</text>
+  <text x="286" y="158">restore a driver or RBAC</text>
+  <text class="m" x="286" y="186">This is where the finalizer's</text>
+  <text class="m" x="286" y="204">owner is supposed to run.</text>
+
+  <rect x="524" y="72" width="236" height="150" rx="7" fill="#3B9797" fill-opacity="0.10" stroke="#3B9797"/>
+  <text class="h" x="538" y="94">CLOUD SCOPE</text>
+  <text x="538" y="118">list volumes and snapshots</text>
+  <text x="538" y="138">check attach state</text>
+  <text x="538" y="158">confirm the bytes still exist</text>
+  <text class="m" x="538" y="186">The only witness that the</text>
+  <text class="m" x="538" y="204">external resource is gone.</text>
+
+  <line class="ln" x1="138" y1="222" x2="300" y2="262" marker-end="url(#kdd2-bnd-arrow)"/>
+  <line class="ln" x1="390" y1="222" x2="390" y2="262" marker-end="url(#kdd2-bnd-arrow)"/>
+  <line class="ln" x1="642" y1="222" x2="480" y2="262" marker-end="url(#kdd2-bnd-arrow)"/>
+
+  <rect x="180" y="266" width="420" height="52" rx="7" fill="#132440"/>
+  <text class="h w" x="196" y="288">GATE: is the external resource gone?</text>
+  <text class="w" x="196" y="306">answered from inventory, not from the timeout</text>
+
+  <line class="ln" x1="300" y1="318" x2="230" y2="352" marker-end="url(#kdd2-bnd-arrow)"/>
+  <line class="ln" x1="480" y1="318" x2="550" y2="352" marker-end="url(#kdd2-bnd-arrow)"/>
+
+  <rect x="60" y="356" width="330" height="66" rx="7" fill="#3B9797"/>
+  <text class="h w" x="74" y="378">NO: RESTORE THE OWNER</text>
+  <text class="w" x="74" y="398">reinstall, retry, let the finalizer clear</text>
+  <text class="w" x="74" y="414">this is the path that keeps the evidence</text>
+
+  <rect x="410" y="356" width="310" height="66" rx="7" fill="#c4873b"/>
+  <text class="h" x="424" y="378">YES: RECORDED REMOVAL</text>
+  <text x="424" y="398">name the person, the evidence,</text>
+  <text x="424" y="414">and what was accepted as lost</text>
+
+  <rect x="20" y="436" width="740" height="26" rx="6" fill="#BF092F" fill-opacity="0.10" stroke="#BF092F"/>
+  <text class="h" x="34" y="454" fill="#BF092F">Removing a finalizer without the gate records a cleanup that never happened.</text>
+</svg></div>
+<p><strong>The middle column fixes more incidents than the right one.</strong> A restart, a reinstalled driver or a repaired role binding is reversible and self-documenting. A finalizer edit is neither, which is why it belongs last.</p>
+<h2 id="rehearse-recovery-with-disposable-data">Rehearse Recovery with Disposable Data</h2>
+<p><strong>Recovery starts with a read, not a restore.</strong> Before anything is allowed to delete, prove the bytes are still where you think they are: clone the disk, mount a copy read-only, and compare a checksum with a value you recorded earlier. If that read fails, you are in a backup incident, not a teardown incident.</p>
+<p><strong>Two paths bring data back, and they prove different things.</strong> Adopting the existing disk into a new volume proves the original bytes survived; restoring a snapshot proves the backup pipeline works. Rehearse both, because the first fails when the volume record is lost and the second fails when the snapshot was never application-consistent.</p>
+<p><strong>Adoption is a handful of fields with exactly one dangerous one.</strong> A static volume names the driver, the filesystem type, a matching access mode and capacity, and the provider's handle for the existing disk. All but the handle are recoverable from documentation; the handle is only recoverable from the cloud, and a wrong one silently creates a new empty volume.</p>
+<p><strong>Snapshot restore needs the controller, not just the custom resource definitions.</strong> Installing the snapshot API without its controller produces objects that are accepted and never become ready. That failure is identical to a slow snapshot, so check the controller before you wait longer.</p>
+<p><strong>A drill is only a drill if the namespace is disposable.</strong> Same class, same reclaim policy, same controller versions, and a dataset you can afford to lose. A rehearsal in the production namespace is a change with an audience.</p>
+<p>Figure 5 shows the order: prove the bytes, choose a recovery path, then prove the end state.</p>
+<div class="text-center my-4"><svg viewBox="0 0 780 470" width="100%" role="img" aria-labelledby="fig-kdd2-recovery-title fig-kdd2-recovery-desc" id="fig-kdd2-recovery" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-kdd2-recovery-title">Prove the bytes, choose one of two recovery paths, then prove the end state</title>
+  <desc id="fig-kdd2-recovery-desc">The left column lists the evidence to collect before any deletion: a ready snapshot, a clone that mounts, and a checksum that matches. The middle column offers two paths, adopting the original disk through a static volume, or restoring a snapshot into a new claim. The right column lists the end state: a bound claim, a verified checksum, an empty orphan inventory. A crimson footer warns that deleting the disk first removes the only copy the other steps depend on.</desc>
+  <style>
+#fig-kdd2-recovery text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-kdd2-recovery .cap {font-size:15px;font-weight:700}
+#fig-kdd2-recovery .sub {font-size:12px;fill:#5a6e82}
+#fig-kdd2-recovery .h {font-size:12px;font-weight:700}
+#fig-kdd2-recovery .w {fill:#ffffff}
+#fig-kdd2-recovery .m {fill:#5a6e82}
+#fig-kdd2-recovery .ln {fill:none;stroke:#132440;stroke-width:1.5}
+  </style>
+  <defs>
+    <marker id="kdd2-rec-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="780" height="470" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="20" y="30">Read, recover, then prove it</text>
+  <text class="sub" x="20" y="50">The order matters more than the tool you use for each step.</text>
+
+  <rect x="18" y="70" width="230" height="286" rx="8" fill="#132440" fill-opacity="0.07" stroke="#132440"/>
+  <text class="h" x="32" y="92">1. PROVE THE BYTES</text>
+  <rect x="32" y="104" width="202" height="58" rx="6" fill="#132440"/>
+  <text class="w" x="44" y="126">snapshot reports ready</text>
+  <text class="w" x="44" y="146">before you need it</text>
+  <rect x="32" y="176" width="202" height="58" rx="6" fill="#16476A"/>
+  <text class="w" x="44" y="198">a clone mounts</text>
+  <text class="w" x="44" y="218">in a scratch namespace</text>
+  <rect x="32" y="248" width="202" height="58" rx="6" fill="#132440"/>
+  <text class="w" x="44" y="270">checksum matches</text>
+  <text class="w" x="44" y="290">the recorded value</text>
+  <text class="m" x="32" y="332">No deletion yet.</text>
+  <text class="m" x="32" y="348">No finalizer edited yet.</text>
+
+  <rect x="266" y="70" width="252" height="286" rx="8" fill="#16476A" fill-opacity="0.06" stroke="#16476A"/>
+  <text class="h" x="280" y="92">2. PICK ONE PATH</text>
+  <rect x="280" y="104" width="224" height="86" rx="6" fill="#16476A"/>
+  <text class="h w" x="292" y="126">ADOPT THE SAME DISK</text>
+  <text class="w" x="292" y="148">static volume, original</text>
+  <text class="w" x="292" y="166">handle from the account</text>
+  <text class="w" x="292" y="184">proves the bytes survived</text>
+  <rect x="280" y="204" width="224" height="86" rx="6" fill="#3B9797"/>
+  <text class="h w" x="292" y="226">RESTORE A SNAPSHOT</text>
+  <text class="w" x="292" y="248">new claim, new volume</text>
+  <text class="w" x="292" y="266">proves the backup works</text>
+  <text class="w" x="292" y="284">carries no old metadata</text>
+  <text class="m" x="280" y="326">Adoption fails without the handle.</text>
+  <text class="m" x="280" y="342">Restore fails without the controller.</text>
+
+  <rect x="536" y="70" width="224" height="286" rx="8" fill="#3B9797" fill-opacity="0.10" stroke="#3B9797"/>
+  <text class="h" x="550" y="92">3. PROVE THE END</text>
+  <rect x="550" y="104" width="196" height="46" rx="6" fill="#3B9797"/>
+  <text class="w" x="562" y="132">claim Bound, pod running</text>
+  <rect x="550" y="160" width="196" height="46" rx="6" fill="#3B9797"/>
+  <text class="w" x="562" y="188">checksum verified in place</text>
+  <rect x="550" y="216" width="196" height="46" rx="6" fill="#16476A"/>
+  <text class="w" x="562" y="244">no Released volumes left</text>
+  <rect x="550" y="272" width="196" height="46" rx="6" fill="#132440"/>
+  <text class="w" x="562" y="300">account inventory is clean</text>
+
+  <line class="ln" x1="250" y1="200" x2="264" y2="200" marker-end="url(#kdd2-rec-arrow)"/>
+  <line class="ln" x1="520" y1="200" x2="534" y2="200" marker-end="url(#kdd2-rec-arrow)"/>
+
+  <rect x="18" y="374" width="742" height="72" rx="6" fill="#BF092F" fill-opacity="0.08" stroke="#BF092F"/>
+  <text class="h" x="32" y="396" fill="#BF092F">Deleting the disk first removes the only copy every later step depends on.</text>
+  <text x="32" y="416">A teardown that is finished before the data is proven is not a recovery, it is a delay.</text>
+  <text x="32" y="434">The rehearsal exists so the proof happens before the pressure does.</text>
+</svg></div>
+<p><strong>Verification after the fix is part of the fix.</strong> Watch the finalizer list shrink one entry at a time, confirm each controller's own record, and re-read the claim's phase. A namespace that disappears while a volume is still Released has moved the incident, not closed it.</p>
+<p><strong>A recovered claim and a recovered application are two different results.</strong> The claim proves the platform can mount the bytes; only an application read proves the data is usable. Do both before the rehearsal is counted as passed.</p>
+<p><strong>The namespace is the cheapest proof that the incident is finished.</strong> An absent namespace means every namespaced object is gone, including the ones no root ever managed. Pair it with an empty volume list, because the namespace boundary stops at the API server and never reaches the account.</p>
+<h2 id="close-the-incident-with-cluster-and-cloud-inventory">Close the Incident with Cluster and Cloud Inventory</h2>
+<p><strong>Closure is an inventory question, and it needs four answers.</strong> Which namespaces exist, which volumes sit outside any claim, which disks exist in the account, and what Terraform still believes it manages. A blank namespace list with a full disk inventory is not a closed incident.</p>
+<p><strong>Write the manual steps down while they are still fresh.</strong> Who removed a finalizer, on what evidence, and what was accepted as lost. That record is the difference between a controlled intervention and a habit.</p>
+<p><strong>A clean plan is necessary and not sufficient.</strong> It proves the provider agrees with the cluster about the objects it manages; it says nothing about controller-created volumes, retained disks or objects owned by another root.</p>
+<p>The lab below rehearses the whole path on disposable data, including a deliberate finalizer hang.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Close the Incident with Cluster and Cloud Inventory</h4><p><strong>Execution status: design-only.</strong> These steps were written for Terraform 1.17.1 with hashicorp/kubernetes 3.5.0 and were not run against a live cluster for this article. Use a disposable cluster, a disposable namespace and a dataset you can afford to lose.</p>
+<p><strong>Prerequisites.</strong> A cluster where you may create a namespace, a StorageClass, a claim and a workload, plus a CSI driver whose volumes you can list in the cloud console. A snapshot controller and its CRDs if you want to rehearse the second recovery path. Record the Terraform version, the provider version, the kubeconfig context and the server version beside the plan.</p>
+<ol><li>Snapshot the starting inventory: namespaces, volumes, claims and the Terraform state list. This is the baseline the closing inventory is compared against.</li><li>Create a namespace, a StorageClass with Retain, a claim and a pod that mounts it. Write a small file, record its checksum, and confirm the claim is Bound and the volume's policy is Retain.</li><li>Create a stand-in for an operator-owned object: a ConfigMap that carries a finalizer in a lab-owned domain, then confirm a plain delete leaves it present with a deletion timestamp. This reproduces the hang without uninstalling a real controller.</li><li>Run the destroy for the namespace resource and expect the apply to time out while the namespace stays in Terminating. Do not retry and do not force anything.</li><li>Read the namespace conditions, then list every namespaced kind in the namespace to find what remains. Read the claim's finalizer list and the ConfigMap's, and write down the owner each one names.</li><li>Remove the first cause without editing anything: scale the writer to zero, confirm the pod is gone, then watch the claim's protection finalizer clear on its own. Record the delay between the pod leaving and the claim deleting.</li><li>With only the lab finalizer left, confirm that nothing outside the cluster depends on that object, then remove the finalizer through the API and watch the namespace finish. Record who removed it and what evidence justified it.</li><li>Rehearse recovery on the retained volume: clear its claim reference, bind a new claim to it in a fresh namespace, mount it read-only and compare the checksum with step 2.</li><li>Repeat the read through a snapshot restore into a differently named claim, then close with the four inventories: namespaces, volumes, disks and the state list.</li></ol>
+<div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Evidence</th><th>Source</th><th>Expected</th><th>What it rules out</th></tr></thead><tbody><tr><td>Namespace still present with a timestamp</td><td>cluster</td><td>Terminating, not deleted</td><td>a completed destroy</td></tr><tr><td>Condition on the namespace</td><td>cluster</td><td>a named failure, not a blank status</td><td>an unexplained hang</td></tr><tr><td>Claim finalizer list</td><td>cluster</td><td>an owner per entry</td><td>a finalizer with no controller</td></tr><tr><td>Protection finalizer after the pod left</td><td>cluster</td><td>cleared with no manual edit</td><td>force-deletion as the fix</td></tr><tr><td>Removal of the lab finalizer</td><td>cluster and runbook</td><td>recorded, with the evidence</td><td>a habit of clearing lists</td></tr><tr><td>Checksum after adoption</td><td>application read</td><td>matches the baseline</td><td>a new empty volume</td></tr><tr><td>Post-teardown inventory</td><td>cluster and account</td><td>nothing unowned</td><td>a leaked disk</td></tr></tbody></table></div>
+<p><strong>Expected observation.</strong> The destroy times out with the namespace terminating, the claim protected by its consumer and the stand-in object held by its finalizer. Scaling the writer to zero clears the protection finalizer without any manual edit, the recorded removal finishes the namespace, and the retained volume survives as a Released object until it is bound to a new claim. The checksum from the adopted volume and from the restored snapshot both match the baseline, and the closing inventory is empty in the namespace, empty in state, and empty in the account.</p>
+<p><strong>Failure checks.</strong> A namespace that stays terminating after its contents are gone points at the controller or at discovery, not at a finalizer. A claim whose protection finalizer survives a deleted pod points at a node that never confirmed the pod's removal. A volume that will not bind to a new claim still references the old claim's identity. A disk that survives a Delete policy points at a driver that cannot reach the cloud API.</p>
+<p><strong>Cost and cleanup.</strong> Retained volumes and snapshots bill until deleted, and a leaked disk can outlive the cluster. Delete the recovered claim, remove the snapshot, delete any remaining volume in the account, then destroy the namespace and confirm all four inventories are empty.</p>
+<p><strong>References</strong> (checked 6 November 2026): <a href="https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/">finalizers</a>, <a href="https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/#deletion">namespace deletion</a>, <a href="https://kubernetes.io/docs/concepts/storage/persistent-volumes/">persistent volumes</a>, <a href="https://kubernetes.io/docs/concepts/storage/volume-snapshots/">volume snapshots</a>, and the provider's <a href="https://registry.terraform.io/providers/hashicorp/kubernetes/3.5.0/docs/resources/persistent_volume_claim_v1">claim</a>, <a href="https://registry.terraform.io/providers/hashicorp/kubernetes/3.5.0/docs/resources/persistent_volume_v1">volume</a> and <a href="https://registry.terraform.io/providers/hashicorp/kubernetes/3.5.0/docs/resources/namespace_v1">namespace</a> references.</p></div>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Operate Kubernetes Resources: Multi-Cluster Aliases, Drift and Teardown</h5><p class="text-muted small mb-2">Maintain stateful API ownership through imports, controller changes and partially completed operations</p><a href="kubernetes-import-multicluster-operations.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Coordinate Cloudflare routing with independently managed origins and verify health-based traffic decisions." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, Cloudflare, load balancing, health checks, AWS origins" />
+    <meta property="og:title" content="Load Balancers, Health Monitors and AWS Origin Failover" />
+    <meta property="og:description" content="Coordinate Cloudflare routing with independently managed origins and verify health-based traffic decisions" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/cloudflare-load-balancers-aws-origins.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/cloudflare-load-balancers-aws-origins-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/cloudflare-load-balancers-aws-origins-tw.jpg" />
+
+    <title>Load Balancers, Health Monitors and AWS Origin Failover - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/cloudflare-load-balancers-aws-origins.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">Load Balancers, Health Monitors and AWS Origin Failover</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>23 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Coordinate Cloudflare routing with independently managed origins and verify health-based traffic decisions</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#separate-dns-routing-proxying-and-origin-balancing" onclick="closeNav()">Separate DNS Routing, Proxying and Origin Balancing</a></li><li><a href="#create-monitor-and-pool-contracts-before-the-balancer" onclick="closeNav()">Create Monitor and Pool Contracts Before the Balancer</a></li><li><a href="#align-health-checks-with-tls-and-application-readiness" onclick="closeNav()">Align Health Checks with TLS and Application Readiness</a></li><li><a href="#budget-for-availability-features-and-shared-account-resources" onclick="closeNav()">Budget for Availability Features and Shared Account Resources</a></li><li><a href="#measure-failover-and-recover-the-original-route" onclick="closeNav()">Measure Failover and Recover the Original Route</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="separate-dns-routing-proxying-and-origin-balancing">Separate DNS Routing, Proxying and Origin Balancing</h2>
+<p><strong>A request to <code>app.example.com</code> passes through two different balancers, and only one of them should choose the region.</strong> Think of a parcel network: Cloudflare is the national hub that decides which regional depot receives the parcel, and the AWS load balancer is the depot dispatcher that decides which van leaves. The hub cannot see the vans, and the depot cannot see the national network. When both try to choose a depot, parcels bounce.</p>
+<p><strong>Three decisions need three owners.</strong> Cloudflare DNS decides which address the client receives, the proxy decides whether requests traverse Cloudflare at all, Cloudflare Load Balancing chooses a pool, and the AWS ALB chooses a target inside that pool. The phrase "load balancer" hides four different jobs, which is why the same diagram can look correct and still have two controllers fighting.</p>
+<div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Decision</th><th>Owner</th><th>Input</th><th>Evidence</th><th>Wrong owner looks like</th></tr></thead><tbody><tr><td>Which edge and client TLS</td><td>Cloudflare zone</td><td>proxied record, edge certificate</td><td><code>cf-ray</code>, edge certificate</td><td>origin address exposed, no WAF or cache</td></tr><tr><td>Which region or pool</td><td>Cloudflare Load Balancing</td><td>pool order plus monitor health</td><td>pool health, balancer analytics</td><td>failover never fires, fallback serves</td></tr><tr><td>Which target and zone</td><td>AWS ALB</td><td>target health plus listener rule</td><td>target health, access logs</td><td>Cloudflare marks the ALB unhealthy</td></tr><tr><td>Which address for an origin name</td><td>Cloudflare DNS, grey cloud</td><td>CNAME to the ALB</td><td><code>dig origin-a.example.com</code></td><td>orange cloud yields DNS Internal</td></tr><tr><td>Which record answers the client</td><td>Cloudflare Load Balancing</td><td>balancer hostname</td><td><code>dig app.example.com</code></td><td>a second record keeps reappearing</td></tr></tbody></table></div>
+<p><strong>A proxied balancer and a DNS-only balancer fail differently.</strong> Proxied traffic terminates at the edge, so the pool decision happens per request and a newly unhealthy origin stops receiving new requests within the monitor's detection window. DNS-only traffic returns origin addresses, so recovery is bounded by the record's TTL and by resolvers and clients that ignore it; the origin addresses are also visible.</p>
+<p><strong>The load balancer hostname owns its DNS record.</strong> When <code>app.example.com</code> is a balancer hostname, Cloudflare's load balancer record takes precedence over an A or CNAME with the same name, and that record is managed through the balancer rather than through a separate DNS resource. Declaring both in Terraform creates two owners for one name: the balancer wins at the API while the DNS resource keeps proposing an answer that is never used.</p>
+<p><strong>The AWS ALB owns target selection, not region selection.</strong> An ALB spreads requests across healthy targets in its target group, normally across Availability Zones, and its own health check decides membership. A Cloudflare pool should contain the ALB endpoint, not the individual targets behind it. If two Cloudflare pools point at two targets of the same ALB, Cloudflare is guessing at a decision the ALB already makes, and the ALB's TLS listener and host rules are bypassed.</p>
+<p>Figure 1 separates the control planes: Cloudflare picks a pool and therefore a region, while the ALB picks a target and therefore a zone.</p>
+<div class="mermaid-container"><div class="mermaid-label">Separate DNS Routing, Proxying and Origin Balancing</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    C["Client<br/>app.example.com"] --> E{"Proxied?"}
+    E -->|"yes"| P["Edge proxy<br/>TLS · WAF · cache"]
+    E -->|"no"| D["DNS answer<br/>TTL-bound"]
+    P --> L["Load balancer<br/>chooses region"]
+    D --> L
+    L -->|"primary healthy"| A["Pool primary<br/>ALB us-east-1"]
+    L -->|"primary critical"| B["Pool secondary<br/>ALB eu-west-1"]
+    L -->|"all pools critical"| F["Fallback pool<br/>health ignored"]
+    L -->|"fallback disabled"| X1["530 / 1016<br/>no last resort"]
+    A --> AT["Target group<br/>chooses AZ and target"]
+    B --> BT["Target group<br/>chooses AZ and target"]
+    AT --> I1["Instance"]
+    BT --> I2["Instance"]
+    R["Route 53 failover<br/>not in this path"] -.->|"do not duplicate"| L
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class C,L primary;
+    class P,D,A,B secondary;
+    class AT,BT,I1,I2 ok;
+    class F,X1 warn;
+    class R danger;
+</pre></div>
+<p><strong>Duplicate ownership usually looks reasonable in a diagram.</strong> Two pools, two origins, two regions: the shape is right, but both origins are targets of one ALB, or both pools point at the same ALB name with different weights. That version doubles the blast radius instead of reducing it, because one ALB failure removes both pools. The independence test is concrete: if the two origins share an ALB, a target group or a certificate, they are not independent.</p>
+<p><strong>Route 53 is not a second failover layer in this design.</strong> The origin name can be a grey-clouded CNAME to the ALB, which is a static mapping, not a health policy. Adding a Route 53 failover record beneath the Cloudflare load balancer creates a second health decision with different thresholds and no shared evidence; when the two disagree, the outer layer wins and the inner one is invisible.</p>
+<p>Figure 2 draws the same boundary as regions: the Cloudflare side owns the choice of region, and each AWS region owns the choice of target.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 400" width="100%" role="img" aria-label="Ownership map showing Cloudflare choosing a region pool while each AWS ALB chooses a target, with the anti-pattern of two pools pointing at targets behind one ALB" id="fig-cf06-ownership">
+  <title>Who chooses the region and who chooses the target</title>
+  <style>
+#fig-cf06-ownership text {fill:#132440;font-size:12px}
+#fig-cf06-ownership .t {font-size:13px;font-weight:700}
+#fig-cf06-ownership .w {fill:#ffffff}
+#fig-cf06-ownership .s {fill:#f8f9fa}
+#fig-cf06-ownership .l {fill:none;stroke:#132440;stroke-width:1.5}
+#fig-cf06-ownership .d {fill:none;stroke:#132440;stroke-width:1.5;stroke-dasharray:5 4}
+  </style>
+  <defs>
+    <marker id="cf06-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+    <marker id="cf06-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c4873b"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="400" rx="10" fill="#f8f9fa"/>
+  <rect x="16" y="112" width="130" height="56" rx="7" fill="#132440"/>
+  <text class="t w" x="30" y="136">Client</text>
+  <text class="w" x="30" y="156">app.example.com</text>
+  <rect class="d" x="150" y="8" width="594" height="116" rx="9"/>
+  <text class="t" x="164" y="28">Cloudflare boundary — one zone, one account</text>
+  <rect x="164" y="40" width="150" height="58" rx="7" fill="#16476A"/>
+  <text class="t w" x="178" y="64">Edge proxy</text>
+  <text class="w" x="178" y="84">TLS · WAF · cache</text>
+  <rect x="334" y="40" width="190" height="58" rx="7" fill="#3B9797"/>
+  <text class="t w" x="348" y="64">Load balancer</text>
+  <text class="w" x="348" y="84">pool order · health</text>
+  <rect x="544" y="40" width="184" height="58" rx="7" fill="#c4873b"/>
+  <text class="t" x="558" y="64">Fallback pool</text>
+  <text x="558" y="84">health ignored</text>
+  <line class="l" x1="146" y1="140" x2="160" y2="70" marker-end="url(#cf06-a)"/>
+  <line class="l" x1="314" y1="69" x2="330" y2="69" marker-end="url(#cf06-a)"/>
+  <line class="d" x1="524" y1="69" x2="540" y2="69" marker-end="url(#cf06-b)"/>
+  <line class="l" x1="430" y1="98" x2="190" y2="184" marker-end="url(#cf06-a)"/>
+  <line class="l" x1="452" y1="98" x2="560" y2="184" marker-end="url(#cf06-a)"/>
+  <rect x="20" y="184" width="340" height="150" rx="8" fill="#16476A" fill-opacity="0.12" stroke="#16476A"/>
+  <text class="t" x="34" y="206">AWS us-east-1 — primary</text>
+  <rect x="34" y="218" width="110" height="42" rx="6" fill="#16476A"/>
+  <text class="t w" x="46" y="244">ALB</text>
+  <rect x="160" y="218" width="104" height="42" rx="6" fill="#3B9797"/>
+  <text class="t w" x="172" y="244">Target group</text>
+  <rect x="274" y="218" width="76" height="42" rx="6" fill="#16476A"/>
+  <text class="t w" x="286" y="244">Instance</text>
+  <line class="l" x1="144" y1="239" x2="156" y2="239" marker-end="url(#cf06-a)"/>
+  <line class="l" x1="264" y1="239" x2="276" y2="239" marker-end="url(#cf06-a)"/>
+  <text x="34" y="284">chooses Availability Zone and target</text>
+  <text x="34" y="306">ALB checks /healthz on the target</text>
+  <text x="34" y="324">ACM certificate per region</text>
+  <rect x="390" y="184" width="350" height="150" rx="8" fill="#132440" fill-opacity="0.08" stroke="#132440"/>
+  <text class="t" x="404" y="206">AWS eu-west-1 — secondary</text>
+  <rect x="404" y="218" width="110" height="42" rx="6" fill="#16476A"/>
+  <text class="t w" x="416" y="244">ALB</text>
+  <rect x="530" y="218" width="104" height="42" rx="6" fill="#3B9797"/>
+  <text class="t w" x="542" y="244">Target group</text>
+  <rect x="640" y="218" width="76" height="42" rx="6" fill="#16476A"/>
+  <text class="t w" x="652" y="244">Instance</text>
+  <line class="l" x1="514" y1="239" x2="526" y2="239" marker-end="url(#cf06-a)"/>
+  <line class="l" x1="634" y1="239" x2="646" y2="239" marker-end="url(#cf06-a)"/>
+  <text x="404" y="284">chooses Availability Zone and target</text>
+  <text x="404" y="306">same contract, independent failure</text>
+  <text x="404" y="324">no shared ALB or certificate</text>
+  <rect x="16" y="350" width="728" height="38" rx="6" fill="#BF092F" fill-opacity="0.1" stroke="#BF092F"/>
+  <text class="t" x="30" y="374">Anti-pattern: two pools → two targets behind one ALB. One ALB failure removes both pools.</text>
+</svg></div>
+<h2 id="create-monitor-and-pool-contracts-before-the-balancer">Create Monitor and Pool Contracts Before the Balancer</h2>
+<p><strong>Create the monitor, then the pools, then the balancer.</strong> The dependency is also the ownership boundary: a monitor is account-scoped, a pool is account-scoped and references a monitor, and a balancer is zone-scoped and references pools. Terraform encodes that order in the graph, but the graph does not validate that the three contracts agree on host, port and path.</p>
+<div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Resource</th><th>Scope</th><th>Required identity</th><th>Contract that matters</th><th>Change behavior</th></tr></thead><tbody><tr><td><code>cloudflare_load_balancer_monitor</code></td><td>account</td><td><code>account_id</code></td><td>type, port, path, expected codes, interval, timeout, consecutive counts</td><td>one edit reaches every pool that references it</td></tr><tr><td><code>cloudflare_load_balancer_pool</code></td><td>account</td><td><code>account_id</code>, unique name</td><td>origins, monitor, minimum origins, steering</td><td>origin edits apply in place</td></tr><tr><td><code>cloudflare_load_balancer</code></td><td>zone</td><td><code>zone_id</code>, hostname</td><td>ordered default pools, fallback, steering, proxy status</td><td>order changes priority immediately</td></tr><tr><td><code>cloudflare_dns_record</code> for an origin</td><td>zone</td><td>record name</td><td>grey CNAME to the ALB</td><td>orange cloud breaks endpoint checks</td></tr></tbody></table></div>
+<p><strong>Version 5 changed the shape of these resources, so old examples fail at plan.</strong> A monitor now requires an account identifier and uses consecutive down and up counters rather than the older failure-count names.</p>
+<p><strong>The pool schema changed too.</strong> A pool takes <code>origins</code> as a list of objects, and each origin's header is a <code>host</code> list rather than a pool-level map; a v4-era nested origin block is not a schema the pinned provider accepts.</p>
+<p><strong>Read the schema you pinned, not the example you saved.</strong> With Terraform CLI 1.17.1 and cloudflare/cloudflare 5.28.1, the provider schema command shows the selected attributes and whether an argument is computed or required. The schema is the contract for an apply; a blog post is only a hint about which contract once existed.</p>
+<p><strong>The monitor is a template, not a per-pool setting.</strong> Its interval, timeout, path and expected codes apply to every pool that references it. Changing one monitor therefore changes production and lab health at the same time, and the plan shows a single in-place update that says nothing about the number of pools affected.</p>
+<p><strong><code>minimum_origins</code> is a pool threshold, not a per-origin switch.</strong> With one origin in a pool, set it to one; the pool is healthy while that origin passes and critical when it fails. With two origins, one tolerates a single loss, while two makes any single loss take the whole pool out of service. Choose the number from the failure you intend to survive, not from the number of origins you happened to create.</p>
+<p><strong><code>steering_policy = "off"</code> means ordered failover, not "no steering".</strong> Pools are used in <code>default_pools</code> order, and an unhealthy pool is skipped. A latency policy would choose the closest pool per user rather than preserve an ordered active-passive preference, which is a different availability and cost decision; it also makes an active-passive rehearsal produce ambiguous evidence.</p>
+<p><strong>The fallback pool ignores health.</strong> It is the pool of last resort, so it receives traffic even when it is failing. Make it a static maintenance response or a third, independently managed origin, and never the primary pool under another name. If every pool is critical and the fallback is disabled, a proxied hostname returns a 530 with a 1016 origin DNS failure, not a clean 503.</p>
+<p><strong>Zero-downtime failover is a retry, not a health decision.</strong> Between probes, Cloudflare can retry a request that returns 521, 522, 523, 525 or 526 against another healthy origin, and <code>adaptive_routing</code> can extend that retry across pools. It does not replace the monitor: the retry covers a transient connection failure, while the monitor decides whether the pool stays in rotation.</p>
+<p><strong>Session affinity changes what "recovered" means.</strong> With no affinity, the next request after recovery can return to the primary immediately. With cookie or header affinity, an existing session stays on the secondary until its TTL or until the origin is drained; drain is available only on proxied balancers. Do not enable stickiness to compensate for a health check that is testing the wrong path.</p>
+<p><strong>Terraform completion is not pool health.</strong> Apply returns when the API accepts the monitor, pools and balancer, and the pool status is unknown until probes have run. The first probes may fail while a certificate propagates or a security group change settles, so a green apply followed by an unhealthy pool is an ordering problem before it is a configuration error.</p>
+<p><strong>Name pools by role, and write the order explicitly.</strong> A <code>count</code> ties identity to an index, so inserting a pool in the middle silently moves the primary. A <code>for_each</code> keyed by role keeps the resource address stable, but the priority still lives in an ordered list and must be reviewed as a list.</p>
+<p>Figure 3 follows the creation order and the branches that make a technically valid plan operationally wrong.</p>
+<div class="mermaid-container"><div class="mermaid-label">Create Monitor and Pool Contracts Before the Balancer</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    M["Monitor<br/>account_id · https · /healthz"] --> P1["Pool primary<br/>origin-a · host app.example.com"]
+    M --> P2["Pool secondary<br/>origin-b · host app.example.com"]
+    P1 --> L["Load balancer<br/>default_pools order"]
+    P2 --> L
+    L --> D["LB-managed DNS<br/>app.example.com"]
+    L --> F["Fallback pool<br/>separate owner"]
+    P1 -->|"minimum_origins not met"| X1["Pool critical<br/>skip to next"]
+    P2 -->|"host or TLS mismatch"| X2["Endpoint unhealthy<br/>all pools critical"]
+    L -.->|"fallback = primary"| X3["No last resort"]
+    L -.->|"still referenced"| X4["Pool delete rejected"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class M,L primary;
+    class P1,P2,D secondary;
+    class F warn;
+    class X1,X2,X3,X4 danger;
+</pre></div>
+<h2 id="align-health-checks-with-tls-and-application-readiness">Align Health Checks with TLS and Application Readiness</h2>
+<p><strong>A health check is a synthetic request with a contract.</strong> It has a protocol, port, path, expected status or body, a Host header, a TLS name, an interval, a timeout, retries, and consecutive pass and fail counts. The origin is healthy only when every part of that contract matches; a check that passes in a browser can still fail from Cloudflare's network because one of the parts is different.</p>
+<p><strong>TLS and HTTP carry different names, and both must be on the certificate.</strong> Cloudflare opens TLS to the endpoint and sends a Host value; the listener's certificate must cover both the endpoint name and the application host when the two differ. That is why each origin gets a name you control and a certificate that includes both that name and the application host. A certificate covering only the application host fails when the handshake name is the endpoint name, and the ALB's AWS-generated DNS name cannot be put on a public certificate at all. Turning off validation with <code>allow_insecure</code> hides the mismatch for the probe while the data path still enforces its own validation.</p>
+<p><strong>The endpoint host header wins over the monitor host header.</strong> If a pool origin sets a host, health probes to that origin use it; otherwise the monitor's header applies, and with neither the endpoint address becomes the host. That precedence is useful for per-origin virtual hosts and dangerous when only one origin has an override, because the two probes no longer test the same request.</p>
+<p><strong>Simulate Zone is what makes probes inherit the zone's origin settings.</strong> Without <code>probe_zone</code>, a monitor does not use the zone's Authenticated Origin Pulls certificate, Origin CA trust, Argo path or dedicated egress addresses; the browser path can be healthy while every probe is rejected at the origin. Set the probe zone whenever the origin authenticates Cloudflare rather than merely accepting its address range.</p>
+<p><strong>The origin ACL must admit Cloudflare, not your laptop.</strong> The ALB security group needs 443 from Cloudflare's published ranges, and those ranges change; a rule built from a screenshot is a future outage. Authenticated Origin Pulls is stronger because it proves the client certificate, not the source address, and it is the reason the monitor needs the probe zone. Health checks originate inside Cloudflare's network, so a rule that allows only your office address produces a timeout that looks like a dead origin.</p>
+<p><strong>A 200 from a static file proves liveness, not readiness.</strong> The health path should exercise the dependency that actually gates traffic, but it should not fail on a non-critical dependency, or a partial outage becomes a full one. Expected-body matching reads only the first 10 KB, and redirects should be rejected rather than followed unless the redirect is the intended steady state.</p>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Observation</th><th>Layer</th><th>Likely cause</th><th>Evidence to collect</th></tr></thead><tbody><tr><td>Every probe fails at once</td><td>TLS or monitor</td><td>certificate names or probe zone</td><td>handshake output, origin TLS log</td></tr><tr><td>Probe times out, browser works</td><td>Network ACL</td><td>security group excludes Cloudflare ranges</td><td>ALB access log, flow log</td></tr><tr><td>ALB returns 503, pool critical</td><td>Target health</td><td>no healthy target in the group</td><td>target health, instance log</td></tr><tr><td>Users see 421, probes pass</td><td>SNI and Host</td><td>names on the certificate disagree</td><td><code>cf-ray</code>, origin request log</td></tr><tr><td>Fallback serves at full traffic</td><td>Steering</td><td>all default pools critical</td><td>pool health, balancer analytics</td></tr><tr><td>Probe volume spikes</td><td>Monitor scope</td><td>too many regions or too short an interval</td><td>request counts per endpoint</td></tr></tbody></table></div>
+<p><strong>Two health systems can disagree, and both can be right.</strong> The ALB checks the target; Cloudflare checks the ALB. An ALB that has just lost its only target returns 503, which the Cloudflare monitor rejects on its next probe, so the disagreement is usually a timing gap rather than a contradiction. If the ALB is healthy but Cloudflare is not, the difference is in the path, the certificate, the Host header or the ACL.</p>
+<p><strong>Timing is a budget, not a promise.</strong> Detection is roughly the interval multiplied by <code>consecutive_down</code>, plus timeout and retry time; recovery is roughly the interval multiplied by <code>consecutive_up</code>. Probe scheduling and the number of check regions add variance, so record observed timestamps instead of quoting a vendor number as a guarantee.</p>
+<h2 id="budget-for-availability-features-and-shared-account-resources">Budget for Availability Features and Shared Account Resources</h2>
+<p><strong>Availability is an add-on with a bill and a permission boundary.</strong> Load Balancing is a paid capability; its commercial dimensions are the balancer hostnames, health checking and probe volume, and they sit alongside the AWS ALB hours and capacity units, the instances, and the data transfer. Verify current pricing before the lab; the design decision is whether regional isolation is worth a second control plane, not whether the feature is free.</p>
+<p><strong>The API token needs three permission groups.</strong> The balancer needs Load Balancers write, monitors and pools need their own write permission, and the grey-clouded origin names need DNS write in the zone. A token with only the first two can create the balancer and then fail while creating the origin records, which is a confusing partial apply rather than a clean permission error.</p>
+<p><strong>Monitors and pools are account-scoped, so a zone is not an isolation boundary.</strong> A monitor edited for a lab changes every pool in the account that references it, including production. A pool that a balancer still references cannot be deleted, so cleanup can fail for a reason that has nothing to do with the lab's own state.</p>
+<p><strong>Use a separate account where possible, and a prefix where it is not.</strong> A <code>lab-</code> prefix on monitors and pools, a dedicated zone, and a description that names the owner make a shared account survivable. <code>prevent_destroy</code> on a shared monitor is a guard rail, but it also blocks the eventual cleanup, so apply it only to resources you intend to keep.</p>
+<p>Figure 4 contrasts the shared-account shape with an isolated one; the difference is not cosmetic, because the shared monitor is a single edit path into two environments.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 400" width="100%" role="img" aria-label="Shared account with one monitor feeding production and lab pools compared with separate accounts where each monitor has one blast radius, plus the cost dimensions of load balancing" id="fig-cf06-budget">
+  <title>Shared monitor versus isolated account, with cost dimensions</title>
+  <style>
+#fig-cf06-budget text {fill:#132440;font-size:12px}
+#fig-cf06-budget .t {font-size:13px;font-weight:700}
+#fig-cf06-budget .w {fill:#ffffff}
+#fig-cf06-budget .l {fill:none;stroke:#132440;stroke-width:1.5}
+#fig-cf06-budget .r {fill:none;stroke:#BF092F;stroke-width:1.5}
+#fig-cf06-budget .g {fill:none;stroke:#3B9797;stroke-width:1.5}
+  </style>
+  <defs>
+    <marker id="cf06-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+    <marker id="cf06-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#BF092F"/>
+    </marker>
+    <marker id="cf06-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3B9797"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="400" rx="10" fill="#f8f9fa"/>
+  <rect x="16" y="16" width="356" height="300" rx="9" fill="#BF092F" fill-opacity="0.06" stroke="#BF092F"/>
+  <text class="t" x="30" y="40">Shared account</text>
+  <rect x="106" y="54" width="176" height="46" rx="6" fill="#c4873b"/>
+  <text class="t" x="120" y="74">One monitor</text>
+  <text x="120" y="92">prod-web</text>
+  <rect x="42" y="146" width="138" height="46" rx="6" fill="#3B9797"/>
+  <text class="t w" x="56" y="166">Production pool</text>
+  <text class="w" x="56" y="184">serves customers</text>
+  <rect x="208" y="146" width="138" height="46" rx="6" fill="#16476A"/>
+  <text class="t w" x="222" y="166">Lab pool</text>
+  <text class="w" x="222" y="184">tests failover</text>
+  <line class="r" x1="194" y1="100" x2="112" y2="142" marker-end="url(#cf06-r)"/>
+  <line class="r" x1="194" y1="100" x2="276" y2="142" marker-end="url(#cf06-r)"/>
+  <rect x="42" y="214" width="304" height="52" rx="6" fill="#BF092F" fill-opacity="0.12" stroke="#BF092F"/>
+  <text class="t" x="56" y="236">One edit changes both pools</text>
+  <text x="56" y="254">the lab is not isolated by zone</text>
+  <text x="42" y="292">Blast radius: two environments, one monitor</text>
+  <rect x="388" y="16" width="356" height="300" rx="9" fill="#3B9797" fill-opacity="0.08" stroke="#3B9797"/>
+  <text class="t" x="402" y="40">Separate accounts</text>
+  <rect x="404" y="54" width="324" height="86" rx="6" fill="#ffffff" fill-opacity="0.7" stroke="#132440"/>
+  <text x="418" y="74">Account A — production</text>
+  <rect x="418" y="84" width="130" height="40" rx="5" fill="#16476A"/>
+  <text class="t w" x="430" y="109">Monitor</text>
+  <rect x="564" y="84" width="150" height="40" rx="5" fill="#3B9797"/>
+  <text class="t w" x="576" y="109">Production pool</text>
+  <line class="g" x1="548" y1="104" x2="560" y2="104" marker-end="url(#cf06-g)"/>
+  <rect x="404" y="156" width="324" height="86" rx="6" fill="#ffffff" fill-opacity="0.7" stroke="#132440"/>
+  <text x="418" y="176">Account B — lab</text>
+  <rect x="418" y="186" width="130" height="40" rx="5" fill="#16476A"/>
+  <text class="t w" x="430" y="211">Monitor</text>
+  <rect x="564" y="186" width="150" height="40" rx="5" fill="#3B9797"/>
+  <text class="t w" x="576" y="211">Lab pool</text>
+  <line class="g" x1="548" y1="206" x2="560" y2="206" marker-end="url(#cf06-g)"/>
+  <text x="404" y="270">One edit, one blast radius</text>
+  <text x="404" y="292">same contract, separate credentials and state</text>
+  <rect x="16" y="330" width="728" height="52" rx="6" fill="#c4873b" fill-opacity="0.14" stroke="#c4873b"/>
+  <text class="t" x="30" y="352">Meter</text>
+  <text x="30" y="372">LB hostnames · health checks · probe volume · ALB hours + capacity units · instances · egress</text>
+</svg></div>
+<p><strong>Probe traffic is a real load, not a rounding error.</strong> Each selected region sends probes from three data centers, and a pool checked from all regions sends 39 probes per endpoint per interval. A short interval multiplies that across every endpoint, and the ALB access log records each one; choose one or two regions for the lab and justify any wider setting with a recovery requirement.</p>
+<p><strong>The cheapest failover is the one you do not need.</strong> If a single multi-AZ ALB meets the recovery objective, Cloudflare Load Balancing adds a second control plane, a second health model and a second bill without adding a region. If the requirement is to survive a regional failure, the two-region design earns its cost; write that requirement down before the first apply.</p>
+<h2 id="measure-failover-and-recover-the-original-route">Measure Failover and Recover the Original Route</h2>
+<p><strong>Rehearse the decision, not the disaster.</strong> The useful test is a controlled origin failure with a known start time, not a region shutdown. You want to see the monitor cross its threshold, the balancer skip the pool, the secondary answer, and the primary take traffic back after recovery, each with a timestamp and an independent observation.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Verify origin failover</h4><p><strong>Status: design-only.</strong> No AWS or Cloudflare credential was used to produce this article, and these steps were not executed here. Versions: Terraform CLI 1.17.1, cloudflare/cloudflare 5.28.1, hashicorp/aws 6.72.0, verified 6 November 2026.</p>
+<p><strong>Prerequisites.</strong> Load Balancing enabled on the account and zone; a zone you can delegate; two AWS regions with a default VPC and two subnets each; an ACM certificate per region covering the origin name and the application host; an API token with the three permission groups; a budget alarm.</p>
+<p><strong>Minimal setup.</strong> One proxied balancer hostname reaches two grey-clouded origin names, each a CNAME to an ALB in its own region. Each ALB has an HTTPS listener, a host rule for the application host, and a target group checking the health path.</p>
+<div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Object</th><th>Value</th></tr></thead><tbody><tr><td>Balancer hostname</td><td><code>app.example.com</code></td></tr><tr><td>Primary origin</td><td><code>origin-a.example.com</code> to the us-east-1 ALB</td></tr><tr><td>Secondary origin</td><td><code>origin-b.example.com</code> to the eu-west-1 ALB</td></tr><tr><td>Health path</td><td><code>/healthz</code>, expected 200</td></tr><tr><td>Region signal</td><td><code>X-Origin-Region</code> response header</td></tr></tbody></table></div>
+<p>The application returns the region header so a request can be attributed to an origin without reading Cloudflare logs.</p>
+<ol><li><strong>Baseline.</strong> Resolve the balancer hostname and send 20 requests that print status, time and the region header. Record the <code>cf-ray</code> values. All should name the primary.</li><li><strong>Confirm health first.</strong> Both endpoints must be healthy before the test. A pool that is already critical makes the rest of the trace unreadable.</li><li><strong>Induce a health failure on the primary without changing Cloudflare.</strong> Make <code>/healthz</code> return 500, or block 443 from Cloudflare's ranges in the primary ALB security group. Record <code>t0</code> when the change lands.</li><li><strong>Poll every 10 seconds with the same request.</strong> Record the first failed probe, the time the pool becomes critical, and the first response from the secondary. These are <code>t1</code>, <code>t2</code> and <code>t3</code>.</li><li><strong>Read two independent views.</strong> Compare balancer analytics with the pool health event log. The point is to see the same transition twice, not to trust one dashboard.</li><li><strong>Recover.</strong> Restore <code>/healthz</code> or the security group rule. Poll until the primary answers again; record <code>t4</code> and <code>t5</code>. Existing sessions may stay on the secondary until their TTL.</li><li><strong>Test the last resort.</strong> Disable both default pools, confirm the fallback answers, then disable the fallback and confirm the proxied error. Restore both.</li><li><strong>Close the loop.</strong> Run a plan and expect no changes, then destroy in the order balancer, pools, monitor, origin records. Audit the account for a leftover monitor, pool or ALB.</li></ol>
+<p><strong>Expected observation.</strong> A clean sequence, not a fixed duration: failure, detection, pool critical, secondary traffic, recovery, primary traffic. Detection is bounded by interval times <code>consecutive_down</code>; recovery by interval times <code>consecutive_up</code>. If the sequence skips a step, suspect a cached DNS answer, a probe that never reached the origin, or a pool that was already unhealthy.</p>
+<p><strong>Failure checks.</strong> A TLS error on every probe points at the certificate name or the probe zone. A timeout while a browser succeeds points at the security group or the probe source ranges. A 421 points at an SNI and Host mismatch. A 503 from the ALB means no healthy target. A 530 with 1016 means the fallback is disabled while every pool is critical.</p>
+<p><strong>Cost dimensions.</strong> Load balancer hostnames, health checking and probe volume, two ALB hours and capacity units, two instances, and data transfer. The lab is small but not free; the add-on bills until it is removed.</p>
+<p><strong>Cleanup.</strong> Delete the balancer before the pools, because a pool in use cannot be deleted. Remove the origin records only after the pools no longer reference them. Check that a monitor is not shared with another zone before deleting it, and release any temporary addresses. Delete saved plans and keep state out of Git.</p>
+<p><strong>References</strong> (verified 6 November 2026):</p>
+<ul><li>Cloudflare Load Balancing: https://developers.cloudflare.com/load-balancing/</li><li>Monitors: https://developers.cloudflare.com/load-balancing/monitors/</li><li>Override Host headers: https://developers.cloudflare.com/load-balancing/additional-options/override-http-host-headers/</li><li>Endpoint and pool health: https://developers.cloudflare.com/load-balancing/understand-basics/health-details/</li><li><code>cloudflare_load_balancer</code>: https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/load_balancer</li><li><code>cloudflare_load_balancer_pool</code>: https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/load_balancer_pool</li><li><code>cloudflare_load_balancer_monitor</code>: https://registry.terraform.io/providers/cloudflare/cloudflare/5.28.1/docs/resources/load_balancer_monitor</li><li>ALB target group health checks: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html</li></ul></div>
+<div class="series-next"><h4><i class="fas fa-arrow-right me-2"></i>Next in the Series</h4><p>In <a href="cloudflare-workers-artifacts-versions-deployments.html"><strong>Workers Delivery: Build Artifacts, Versions and Deployments</strong></a>, we'll explore Separate Worker identity, immutable application artifacts and traffic deployment decisions.</p></div>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Cache, Redirect, Transform and Origin Rules as Code</h5><p class="text-muted small mb-2">Compose traffic rules by phase and prove that caching or rewriting does not expose the wrong response</p><a href="cloudflare-cache-redirect-transform-origin-rules.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">Provider Aliases Across Accounts, Regions and Clouds</h5><p class="text-muted small mb-2">Pass provider configurations through modules and keep multi-provider ownership understandable</p><a href="provider-aliases-accounts-regions.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+<!-- Series Previous/Next Navigation --><div class="series-nav"><a href="cloudflare-cache-redirect-transform-origin-rules.html" class="series-nav-item prev"><span class="nav-label"><i class="fas fa-arrow-left me-1"></i>Previous</span><span class="nav-title">Cache, Redirect, Transform and Origin Rules as Code</span></a><a href="cloudflare-workers-artifacts-versions-deployments.html" class="series-nav-item next"><span class="nav-label">Next <i class="fas fa-arrow-right ms-1"></i></span><span class="nav-title">Workers Delivery: Build Artifacts, Versions and Deployments</span></a></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

@@ -14,7 +14,7 @@
     <meta property="og:description" content="Complete guide to TensorFlow training workflows — model.fit() options, custom training loops, built-in and custom callbacks, TensorBoard, model saving/loading, checkpointing strategies, and production training templates." />
     <meta property="og:type" content="article" />
     <meta property="article:published_time" content="2026-05-03" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-11-19" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -93,7 +93,7 @@
         })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
     </script>
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 5: Training Workflows & Callbacks — TensorFlow Mastery", "description": "Master TensorFlow training workflows — model.fit() deep dive, custom training loops with GradientTape, callbacks (EarlyStopping, ModelCheckpoint, TensorBoard), model saving, checkpointing, and production training templates.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/tensorflow-mastery/tensorflow-mastery-part05-workflows-callbacks.html"}, "wordCount": 3890, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-11-01"}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 5: Training Workflows & Callbacks — TensorFlow Mastery", "description": "Master TensorFlow training workflows — model.fit() deep dive, custom training loops with GradientTape, callbacks (EarlyStopping, ModelCheckpoint, TensorBoard), model saving, checkpointing, and production training templates.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/tensorflow-mastery/tensorflow-mastery-part05-workflows-callbacks.html"}, "wordCount": 3890, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-11-08"}
     </script>
 </head>
 <body>
@@ -163,7 +163,7 @@
                 <h1 class="display-4 fw-bold mb-3">Part 5: Training Workflows &amp; Callbacks</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>May 3, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated November 19, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>25 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -866,7 +866,7 @@ print(f"Custom logs: {log_dir}")</code></pre>
                         <!-- Section 7: Model Saving & Loading -->
                         <h2 id="model-saving-loading">Model Saving &amp; Loading</h2>
 
-                        <p>TensorFlow supports two primary model formats: <strong>SavedModel</strong> (the default, recommended format) and <strong>HDF5</strong> (legacy Keras format). SavedModel stores the full computation graph, variables, and signatures — ideal for deployment via TensorFlow Serving. The newer <code>.keras</code> format is the recommended Keras-native option.</p>
+                        <p>In Keras 3 (TensorFlow 2.16 and later), the <code>.keras</code> format is the native model serialization and reloading path. <strong>SavedModel</strong> remains the deployment and serving format, but Keras 3 cannot reload a SavedModel directory with <code>keras.models.load_model()</code>. Export the serving artifact with <code>model.export()</code> and consume its endpoint with <code>TFSMLayer</code>. <strong>HDF5</strong> remains a legacy Keras format.</p>
 
 <pre><code class="language-python">import tensorflow as tf
 import numpy as np
@@ -888,19 +888,25 @@ model.fit(X, y, epochs=5, verbose=0)
 model.save('my_model.keras')
 loaded_model = tf.keras.models.load_model('my_model.keras')
 
-# Option 2: SavedModel format (recommended for deployment/serving)
-tf.saved_model.save(model, 'saved_model_dir')
-loaded_sm = tf.keras.models.load_model('saved_model_dir')
+# Option 2: Export a SavedModel for deployment/serving
+# Keras 3 cannot reload this directory with load_model().
+model.export('saved_model_dir')
+loaded_layer = tf.keras.layers.TFSMLayer(
+    'saved_model_dir',
+    call_endpoint='serve'
+)
 
 # Option 3: Save weights only (smaller file, need architecture code)
 model.save_weights('model_weights.weights.h5')
 # To reload: model.load_weights('model_weights.weights.h5')
 
-# Verify loaded model produces same output
+# Verify both restored forms produce the same output
 test_input = np.random.randn(5, 10).astype(np.float32)
 original_output = model.predict(test_input, verbose=0)
 loaded_output = loaded_model.predict(test_input, verbose=0)
+exported_output = loaded_layer(test_input)
 print(f"Outputs match: {np.allclose(original_output, loaded_output, atol=1e-6)}")
+print(f"Exported outputs match: {np.allclose(original_output, np.asarray(exported_output), atol=1e-6)}")
 print(f".keras file size: {os.path.getsize('my_model.keras') / 1024:.1f} KB")
 
 # Clean up
@@ -1035,7 +1041,7 @@ if os.path.exists(checkpoint_dir):
 
                         <p>The power of <code>tf.train.Checkpoint</code> is that it saves <em>both</em> model weights and optimizer state (momentum, adaptive learning rates). This means training resumes exactly where it left off — no warm-up period needed after a restart.</p>
 
-                        <div class="highlight-box highlight-crimson">
+                        <div class="highlight-box crimson">
                             <i class="fas fa-exclamation-triangle me-2"></i>
                             <strong>Checkpoint vs SavedModel:</strong> Checkpoints save training state (weights + optimizer) for resuming training. SavedModel saves the inference graph for deployment. Use checkpoints <em>during</em> training and SavedModel <em>after</em> training.
                         </div>

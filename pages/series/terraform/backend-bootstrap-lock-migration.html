@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Rehearse backend creation, native lock adoption and recovery without losing the state owner." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, S3, use_lockfile, DynamoDB migration" />
+    <meta property="og:title" content="Backend Bootstrap and the S3 Locking Migration" />
+    <meta property="og:description" content="Rehearse backend creation, native lock adoption and recovery without losing the state owner" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/backend-bootstrap-lock-migration.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/backend-bootstrap-lock-migration-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/backend-bootstrap-lock-migration-tw.jpg" />
+
+    <title>Backend Bootstrap and the S3 Locking Migration - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/backend-bootstrap-lock-migration.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">Backend Bootstrap and the S3 Locking Migration</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>32 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Rehearse backend creation, native lock adoption and recovery without losing the state owner</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#the-backend-cannot-depend-on-its-own-uncreated-storage" onclick="closeNav()">The Backend Cannot Depend on Its Own Uncreated Storage</a></li><li><a href="#separate-bucket-state-object-lock-object-and-encryption-permissions" onclick="closeNav()">Separate Bucket, State Object, Lock Object and Encryption Permissions</a></li><li><a href="#coordinate-cli-versions-before-switching-lock-mechanisms" onclick="closeNav()">Coordinate CLI Versions Before Switching Lock Mechanisms</a></li><li><a href="#rehearse-init-migration-with-snapshots-and-one-writer" onclick="closeNav()">Rehearse Init Migration with Snapshots and One Writer</a></li><li><a href="#prove-lock-contention-and-recover-only-a-stale-lock" onclick="closeNav()">Prove Lock Contention and Recover Only a Stale Lock</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="the-backend-cannot-depend-on-its-own-uncreated-storage">The Backend Cannot Depend on Its Own Uncreated Storage</h2>
+<p><strong>The circle is made of ownership, not tooling.</strong> Terraform needs the bucket before it can read its state, yet the bucket is itself a resource Terraform would normally create. One root cannot both hold the state and build the place where the state lives. Trying produces an init with nowhere to write, or, worse, a destroy that removes the bucket and the record of everything it managed.</p>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-arrows-spin me-2"></i>The backend cannot host itself</h4>
+<p>Terraform needs the bucket before it can read state, but the bucket is a resource Terraform would create. One root cannot do both: init has nowhere to write, or a destroy takes the bucket and the record with it. Split bootstrap from workload roots.</p>
+</div>
+<p><strong>The way out is a second root with a shorter life and a longer memory.</strong> A bootstrap root creates the storage, hands out access, moves its own state into the new bucket, and then runs only when the storage itself must change. Workload roots consume what it made and never administer it.</p>
+<p><strong>Version baseline.</strong> Behavior here was checked against Terraform CLI 1.17.1 and the S3 backend documentation for the v1.17 line, which is also where the DynamoDB locking path is marked deprecated.</p>
+<p><strong>Four things belong in the bootstrap root, and nothing else.</strong> The bucket with versioning, encryption and public-access blocking; the customer-managed key and its policy; the bucket policy that names who may read, write and restore; and the break-glass role that can bring a previous version back. A root that also creates VPCs or application roles has stopped being a bootstrap root.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-box-archive me-2"></i>Four things, nothing else</h4>
+<p>The bootstrap root owns the versioned bucket, the key and its policy, the bucket policy that names readers and restorers, and the break-glass role. Adding application resources widens the blast radius of the root you call during an outage.</p>
+</div>
+<p><strong>Local state is the seed, not the destination.</strong> The first apply runs from a working directory with no backend block, which keeps the plan readable and the blast radius obvious; that run creates the bucket, the key and the policies. The backend block is added afterwards, and one init moves the local state into a platform-only key under a bootstrap prefix.</p>
+<div class="highlight-box amber">
+<h4 class="highlight-title"><i class="fas fa-seedling me-2"></i>Local state is the seed</h4>
+<p>Start without a backend block, read the first plan locally, then add the backend and run one init to migrate. That keeps the first blast radius visible and gives you a known local copy if the migration fails.</p>
+</div>
+<p><strong>That migrated key is production state.</strong> It records the bucket policy, the key policy, the role trust and the versioning configuration, so losing it is the same class of accident as losing a workload's state. The difference is that this one explains how recovery works.</p>
+<p><strong>Recovery is a named role, not a helpful administrator.</strong> The role lives in the state account, is assumable by on-call through a documented approval, may read noncurrent versions and decrypt with the state key, and may write a chosen version back. It may not create buckets, change the key policy or edit the bucket policy, because those are the permissions that caused the incident being recovered from.</p>
+<p><strong>Two guardrails are worth the configuration.</strong> A bucket policy that denies bucket deletion to every principal that cannot rewrite the policy itself, and a lifecycle rule that keeps noncurrent versions longer than your detection time. The policy prevents the accident; the retention survives it.</p>
+<p><strong>If the bucket already exists, adopt it.</strong> A platform team that already runs a state service does not need a second one. The bootstrap root imports the bucket, the key and the role, and the plan after the import must be empty; a plan that offers to create a bucket you can see in the console means the import was skipped.</p>
+<p><strong>Two identities are enough, and they should not be the same one.</strong> The administrator that creates the bucket exists for an afternoon; the role the bootstrap root uses to write its own state afterwards is narrower and long-lived. Keeping them apart means a re-run of the bootstrap root cannot quietly re-policy the bucket it is only supposed to be recording.</p>
+<p>Figure 1 shows the order, including the one edge that is not a build step.</p>
+<div class="mermaid-container"><div class="mermaid-label">The Backend Cannot Depend on Its Own Uncreated Storage</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["bootstrap root<br/>local state on a runner"] --> B["Create bucket<br/>versioning, SSE-KMS, public access blocked"]
+    B --> C["Bucket and key policy<br/>deny bucket deletion, name the recovery role"]
+    C --> D["Break-glass role<br/>read noncurrent versions, write one back"]
+    D --> E["Add backend block<br/>init migrates bootstrap state"]
+    E --> F["bootstrap/terraform.tfstate<br/>platform-only key"]
+    F --> G["Publish bucket, region and role ARNs<br/>to the platform catalogue"]
+    G --> H["Workload init<br/>partial backend configuration"]
+    B -. "key policy rewritten or bucket deleted" .-> R["Recovery owner copies a noncurrent version<br/>then plans against restored state"]
+    R --> C
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,C,G primary;
+    class B,E secondary;
+    class D warn;
+    class F,H ok;
+    class R danger;
+</pre></div>
+<p><strong>Read the dashed edge as a permission, not a step.</strong> Recovery is the only way back from a deleted bucket or a rewritten key policy, and it ends in a restore plus a plan, not an apply that rebuilds the bucket. A recovery that starts by re-creating the bucket has already lost the objects that proved what was there.</p>
+<p>Figure 2 separates the three authorities the flowchart compresses into one bucket.</p>
+<div class="text-center my-4"><svg viewBox="0 0 760 440" width="100%" role="img" aria-labelledby="bb-fig2-title bb-fig2-desc" id="bb-fig2" xmlns="http://www.w3.org/2000/svg">
+  <title id="bb-fig2-title">Bootstrap root, state bucket and the three authorities over it</title>
+  <desc id="bb-fig2-desc">The bootstrap root starts with local state, creates the bucket, key and policies, then migrates its own state into a bootstrap key. Inside the bucket sit the bootstrap key, a workload state key and its lock object. Three authorities are separate: the bootstrap admin that creates and re-policies, the recovery owner that reads noncurrent versions and restores one, and the workload writer that reads and writes one key and its lock object.</desc>
+  <style>
+#bb-fig2 text {font-family:'DM Sans',sans-serif;font-size:12px;fill:#132440}
+#bb-fig2 .title {font-size:16px;font-weight:700}
+#bb-fig2 .sub {font-size:11px;fill:#5a6e82}
+#bb-fig2 .hdr {font-size:13px;font-weight:700}
+#bb-fig2 .on-dark {fill:#ffffff}
+#bb-fig2 .muted {fill:#e9eef3}
+#bb-fig2 .small {font-size:12px}
+  </style>
+
+  <rect x="0" y="0" width="760" height="440" rx="10" fill="#f8f9fa"/>
+  <rect x="1" y="1" width="758" height="438" rx="10" fill="none" stroke="#132440" stroke-opacity="0.35"/>
+  <text class="title" x="20" y="30">One bucket, three kinds of authority</text>
+  <text class="sub" x="20" y="48">Create once, restore rarely, write often. Different principals for each.</text>
+
+  <rect x="20" y="64" width="206" height="300" rx="8" fill="#132440"/>
+  <text class="hdr on-dark" x="34" y="90">bootstrap root</text>
+  <text class="small muted" x="34" y="108">starts with local state</text>
+
+  <rect x="34" y="122" width="178" height="44" rx="5" fill="#c4873b"/>
+  <text class="small" x="44" y="140">create bucket, key</text>
+  <text class="small" x="44" y="156">and both policies</text>
+
+  <rect x="34" y="178" width="178" height="44" rx="5" fill="#16476A" stroke="#ffffff" stroke-opacity="0.5"/>
+  <text class="small on-dark" x="44" y="196">add the backend block</text>
+  <text class="small on-dark" x="44" y="212">migrate once</text>
+
+  <rect x="34" y="234" width="178" height="44" rx="5" fill="#3B9797"/>
+  <text class="small on-dark" x="44" y="252">bootstrap state</text>
+  <text class="small on-dark" x="44" y="268">leaves the runner</text>
+
+  <text class="small muted" x="34" y="306">runs by hand, from a</text>
+  <text class="small muted" x="34" y="322">protected branch</text>
+  <text class="small" x="34" y="344" style="fill:#c4873b">not in the workload pipeline</text>
+
+  <rect x="244" y="64" width="286" height="300" rx="8" fill="#ffffff" stroke="#132440" stroke-opacity="0.5"/>
+  <text class="hdr" x="260" y="90">S3 state bucket</text>
+  <text class="small" x="260" y="108">versioning, SSE-KMS, public access blocked</text>
+
+  <rect x="260" y="122" width="254" height="44" rx="5" fill="#132440"/>
+  <text class="small on-dark" x="272" y="140">bootstrap/terraform.tfstate</text>
+  <text class="small muted" x="272" y="156" style="fill:#e9eef3">how the bucket was made</text>
+
+  <rect x="260" y="178" width="254" height="44" rx="5" fill="#16476A"/>
+  <text class="small on-dark" x="272" y="196">network/prod/terraform.tfstate</text>
+  <text class="small" x="272" y="212" style="fill:#e9eef3">overwritten in place</text>
+
+  <rect x="260" y="234" width="254" height="44" rx="5" fill="#3B9797"/>
+  <text class="small on-dark" x="272" y="252">terraform.tfstate.tflock</text>
+  <text class="small" x="272" y="268" style="fill:#ffffff">created, read, then deleted</text>
+
+  <text class="small" x="260" y="310">Object versions are the recovery set.</text>
+  <text class="small" x="260" y="330" style="fill:#BF092F">No principal may delete the bucket.</text>
+  <text class="small" x="260" y="350">The key policy gates version reads.</text>
+
+  <rect x="548" y="64" width="192" height="92" rx="8" fill="#BF092F"/>
+  <text class="small on-dark" x="562" y="86" font-weight="700">bootstrap admin</text>
+  <text class="small on-dark" x="562" y="104">create bucket, key, policy</text>
+  <text class="small" x="562" y="122" style="fill:#ffd9e2">re-policy is break-glass</text>
+  <text class="small" x="562" y="140" style="fill:#ffd9e2">no workload access</text>
+
+  <rect x="548" y="166" width="192" height="92" rx="8" fill="#c4873b"/>
+  <text class="small" x="562" y="188" font-weight="700">recovery owner</text>
+  <text class="small" x="562" y="206">read noncurrent versions</text>
+  <text class="small" x="562" y="224">decrypt with the state key</text>
+  <text class="small" x="562" y="242">write one version back</text>
+
+  <rect x="548" y="268" width="192" height="96" rx="8" fill="#3B9797"/>
+  <text class="small on-dark" x="562" y="290" font-weight="700">workload writer</text>
+  <text class="small on-dark" x="562" y="308">one key, one lock object</text>
+  <text class="small on-dark" x="562" y="326">no version listing</text>
+  <text class="small on-dark" x="562" y="344">no bucket administration</text>
+
+  <path d="M226 138 H240" stroke="#c4873b" stroke-width="2"/>
+  <path d="M244 138 L234 133 L234 143 Z" fill="#c4873b"/>
+  <path d="M530 300 H544" stroke="#3B9797" stroke-width="2"/>
+  <path d="M548 300 L538 295 L538 305 Z" fill="#3B9797"/>
+
+  <text class="small" x="20" y="396" style="fill:#132440">Bootstrap state records the bucket, and the bucket holds the bootstrap state.</text>
+  <text class="small" x="20" y="416" style="fill:#BF092F">Only versioning plus a restore-tested role breaks that tie when the policy is wrong.</text>
+</svg></div>
+<p><strong>The handoff is a record, not a data source.</strong> The bootstrap root publishes the bucket name, region, key prefix and role ARNs to a platform catalogue that people and pipelines read. Workload roots receive those values as backend configuration; they do not read the bootstrap root's state to discover them, because that would grant every workload read access to the recovery record.</p>
+<p><strong>The bootstrap root's destroy path is a documented procedure.</strong> It empties versions deliberately, removes the deny policy last, and runs with an approval that names the bucket. A pipeline able to destroy the bootstrap root can destroy the audit trail of every other root in the estate.</p>
+<h2 id="separate-bucket-state-object-lock-object-and-encryption-permissions">Separate Bucket, State Object, Lock Object and Encryption Permissions</h2>
+<p><strong>Four objects, four different questions.</strong> The bucket asks who may list and administer; the state object asks who may read and overwrite; the lock object asks who may create and delete; the key asks who may decrypt. A policy that answers all four with one grant answers none of them.</p>
+<p><strong>Listing is the permission people forget.</strong> Terraform lists the prefix before it reads the key, so a role with object read and write but no bucket list fails during init with an error that names the bucket, not the object. Scope the list with a prefix condition on the key prefix itself, so the grant cannot enumerate the rest of the bucket.</p>
+<p><strong>The lock key is the state key with a suffix.</strong> Terraform writes the lock object beside the state object with a <code>.tflock</code> suffix, which is why a prefix-wide delete grant is far broader than the mechanism needs.</p>
+<p><strong>The state object needs read and write, not delete.</strong> Terraform overwrites the state object and never removes it, so delete on the state key is not part of a normal lifecycle. The exception is workspace deletion, which removes that workspace's state object; a root that uses workspaces needs delete on the workspace paths and not on the default key.</p>
+<p><strong>The lock object needs all three verbs, and only there.</strong> Creating the lock is a conditional write that fails when the object exists, releasing it is a delete, and inspecting it is a read. Grant delete on the lock key alone; a delete grant on the whole prefix turns an ordinary cleanup script into a state-loss incident.</p>
+<p><strong>Encryption adds a fifth permission that is easy to miss.</strong> With a customer-managed key, every read and write of state and lock objects needs encrypt, decrypt and data-key permissions on that key. The lock body is encrypted too, so a principal that can list the lock but not decrypt the key sees an object it cannot interpret.</p>
+<p><strong>Versioning is the recovery mechanism, and its retention is the control.</strong> Noncurrent versions are what a restore reads, so a lifecycle rule that expires them in seven days gives you a seven-day recovery window whether or not that matches your detection time. Write the number down and keep it beside the runbook.</p>
+<p><strong>Public access blocking and a TLS-only deny are cheap.</strong> Neither affects Terraform, both remove whole classes of accidental exposure, and both belong to the bucket rather than to each workload's policy. They also survive a workload role that is later widened by mistake.</p>
+<p><strong>Least privilege has an asymmetry worth reviewing on its own.</strong> Write access to state is destructive by nature because the object is overwritten in place, while delete access to the lock is routine hygiene. Reviewing "can this role write state" without reviewing "can it remove a lock it did not create" misses which of the two failures is recoverable.</p>
+<p><strong>Verify the two grants independently.</strong> Simulate the workload role against the lock key for create and delete, then against the state key for delete, and expect allow for the first and deny for the second. A single simulation of "can this role run Terraform" says nothing about the blast radius when its credentials leak.</p>
+<p><strong>The backend role and the provider role are separate settings.</strong> A root can read and write state through a narrow state role while creating infrastructure with a broader workload role, because the backend's assume-role applies to backend calls only. That split is what keeps a workload credential from also being a state administrator.</p>
+<p>Figure 3 follows one write through those grants and shows where each missing permission lands.</p>
+<div class="mermaid-container"><div class="mermaid-label">Separate Bucket, State Object, Lock Object and Encryption Permissions</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    W["writer starts a plan or apply"] --> L{"ListBucket on<br/>the state prefix?"}
+    L -- "no" --> E1["init fails<br/>access denied names the bucket"]
+    L -- "yes" --> G{"GetObject on<br/>the state key?"}
+    G -- "no" --> E2["plan fails<br/>state cannot be read"]
+    G -- "yes" --> K{"Decrypt with<br/>the state key?"}
+    K -- "no" --> E3["object present, body unreadable<br/>KMS access denied"]
+    K -- "yes" --> C["conditional create<br/>on the lock key"]
+    C -- "already exists" --> E4["lock reported as held<br/>with holder and start time"]
+    C -- "created" --> P["state written<br/>new object version"]
+    P --> D{"DeleteObject on<br/>the lock key?"}
+    D -- "no" --> E5["apply already wrote state<br/>unlock fails, lock remains"]
+    D -- "yes" --> OK["lock released<br/>the next writer proceeds"]
+    E4 --> Q{"live writer confirmed?"}
+    Q -- "yes" --> WAIT["wait, cancel or escalate"]
+    Q -- "no" --> F["force-unlock with the recorded ID"]
+    F --> W
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class W,G,P primary;
+    class L,K,C,D,Q secondary;
+    class OK,F ok;
+    class E1,E2,E3,E4,E5 danger;
+    class WAIT warn;
+</pre></div>
+<p><strong>The conditional create is the whole lock.</strong> When two writers race, one create succeeds and the other receives a precondition failure that Terraform reports as a held lock with the holder's identity and start time. Everything around it — the file name, the delete on release, the force-unlock command — exists to support that single atomic decision.</p>
+<p><strong>The quiet failure is at release, not at create.</strong> A role that can create the lock but not delete it writes state correctly, then fails to unlock, leaving contention whose holder has already finished. That looks like a concurrency bug and is actually a missing permission on one key.</p>
+<p><strong>Cross-account access belongs in the bucket policy, not in a wildcard.</strong> A workload role in another account can be named as the principal for one prefix, with the lock key listed separately. The alternative, granting the whole bucket to the workload account, moves the boundary from an object path to an account, which is exactly the boundary you were trying to keep narrow.</p>
+<h2 id="coordinate-cli-versions-before-switching-lock-mechanisms">Coordinate CLI Versions Before Switching Lock Mechanisms</h2>
+<p><strong>The lock setting is configuration, and configuration drifts faster than binaries.</strong> With a partial backend block, the bucket, key and lock settings arrive from a per-environment file at init time. Two runners can therefore execute the same commit against the same key with different lock settings, and nothing in the plan shows the difference.</p>
+<p><strong>Two arguments carry the switch.</strong> <code>use_lockfile</code> turns on the native lock object; <code>dynamodb_table</code> names the legacy table, and setting both is the documented migration window rather than a permanent arrangement.</p>
+<p><strong>Native locking arrived as experimental in 1.10; by 1.17 the lockfile is the documented S3 mechanism and the table path is marked deprecated.</strong> The flag is unset by default, so upgrading the CLI changes nothing until the backend configuration opts in. The version floor matters because an older CLI rejects the unknown argument at init, which is a safe failure but still an outage for that runner.</p>
+<p><strong>DynamoDB locking is deprecated in the current documentation and slated for removal in a future minor version.</strong> It still works, and the S3 backend still accepts both settings at once, explicitly to support migration from older CLIs. That simultaneous setting is not a permanent design; it is the window in which you move.</p>
+<p><strong>Two locks are safer than one and twice as breakable.</strong> A run with both settings acquires both records, so either a stale table item or a leftover lock object blocks the next apply. That is the correct trade during a cutover and the wrong trade forever, because it doubles the ways a cancelled runner can stop a pipeline.</p>
+<p><strong>The dangerous writer is the one whose configuration omits both settings.</strong> Such a writer takes no lock, ignores both records, and overwrites state with whatever it planned. It does not look broken, it produces a green apply, and it is usually a scheduled job, a vendored CLI inside a container image, or a laptop whose backend file was never updated.</p>
+<p><strong>Inventory writers by configuration, not by headcount.</strong> Search every repository, CI variable set and runner image for the backend arguments, then list the principals that can write the key. The two lists should agree; a principal with write access that appears in no configuration is a writer you cannot schedule around.</p>
+<p><strong>The version constraint is the cheapest gate.</strong> Pinning the CLI in the root makes an old runner stop on the version check before it reaches the backend, which converts a silent no-lock write into a failed pipeline. It does not help the runner that never reads this root's configuration at all, which is why the inventory comes first.</p>
+<p><strong>Managed run platforms add a version you do not control.</strong> A hosted runner or an internal Atlantis deployment may bundle its own CLI, upgrade on its own timetable, or pin a version per workspace. Ask for the version each agent reports, not the version in your repository, and treat a bundled CLI as a separate writer.</p>
+<p><strong>Saved plans carry the backend settings they were created with.</strong> A plan produced before the switch records the old lock configuration and applies it unchanged; after the table is gone that apply fails, and before it is gone it takes the old lock. Discard saved plans across the switch instead of carrying them through it.</p>
+<p>The table reads left to right: what the writer is configured with, what it actually acquires, and what that does to everyone else.</p>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Writer configuration</th><th>Lock it acquires</th><th>Effect on a writer using the other mechanism</th><th>Acceptable when</th></tr></thead><tbody><tr><td>Native lockfile, CLI 1.10 or later</td><td>Conditional create of the lock object beside the state key</td><td>A table-only writer never reads the lock object</td><td>Every writer is on 1.10 or later, which is the target state</td></tr><tr><td>Table only, any CLI</td><td>Item in the table, plus the digest item for the same path</td><td>A lockfile-only writer never reads the table</td><td>Legacy writers remain, before the flag reaches the backend file</td></tr><tr><td>Both settings, CLI 1.10 or later</td><td>Both records in the same run</td><td>Either record blocks the other writer</td><td>The cutover window and the soak that follows it</td></tr><tr><td>Native lockfile, CLI older than 1.10</td><td>None, because init rejects the unknown argument</td><td>Fails closed with no state written</td><td>Never, but it is the failure you want</td></tr><tr><td>Neither setting</td><td>None</td><td>Two writers overwrite each other, and the last write wins</td><td>Only for a key nobody else can reach</td></tr><tr><td>Table setting removed, saved plan kept</td><td>Whatever the plan recorded at creation</td><td>The plan applies under the old settings</td><td>Never, discard plans across the switch</td></tr></tbody></table></div>
+<p><strong>Rows four and five are the ones to design against.</strong> An argument the CLI does not recognize fails closed and is recoverable; a configuration that names no lock fails open and is not. Every step that follows exists to keep the estate in the first category.</p>
+<p>Figure 4 compares the order that keeps the failure safe with the order that hides it.</p>
+<div class="text-center my-4"><svg viewBox="0 0 860 430" width="100%" role="img" aria-labelledby="bb-fig4-title bb-fig4-desc" id="bb-fig4" xmlns="http://www.w3.org/2000/svg">
+  <title id="bb-fig4-title">Two orders for upgrading writers and switching the S3 lock mechanism</title>
+  <desc id="bb-fig4-desc">The upper lane upgrades every writer first, then enables both lock mechanisms for a soak, then removes the table setting and finally the grants. Each step is reversible and a stale record blocks the next run. The lower lane enables the lockfile before older writers are upgraded, creating a window where a writer with no lock setting overwrites state with a green apply.</desc>
+  <style>
+#bb-fig4 text {font-family:'DM Sans',sans-serif;font-size:12px;fill:#132440}
+#bb-fig4 .title {font-size:16px;font-weight:700}
+#bb-fig4 .sub {font-size:11px;fill:#5a6e82}
+#bb-fig4 .lane {font-size:12px;font-weight:700;fill:#ffffff}
+#bb-fig4 .box {font-size:12px;fill:#ffffff}
+#bb-fig4 .on-amber {fill:#132440}
+#bb-fig4 .note {font-size:12px}
+  </style>
+
+  <rect x="0" y="0" width="860" height="430" rx="10" fill="#f8f9fa"/>
+  <rect x="1" y="1" width="858" height="428" rx="10" fill="none" stroke="#132440" stroke-opacity="0.35"/>
+  <text class="title" x="20" y="30">The same three changes, in two orders</text>
+  <text class="sub" x="20" y="48">Only one of them keeps every intermediate state fail-closed.</text>
+
+  <rect x="20" y="66" width="820" height="150" rx="8" fill="#3B9797" fill-opacity="0.07" stroke="#3B9797"/>
+  <rect x="20" y="66" width="150" height="26" rx="6" fill="#3B9797"/>
+  <text class="lane" x="32" y="84">SAFE ORDER</text>
+
+  <rect x="34" y="106" width="196" height="62" rx="6" fill="#132440"/>
+  <text class="box" x="48" y="128">1. Upgrade every writer</text>
+  <text class="box" x="48" y="146">CLI 1.10 or later</text>
+  <text class="box" x="48" y="162" style="fill:#a8dede">no setting changed yet</text>
+
+  <rect x="248" y="106" width="212" height="62" rx="6" fill="#16476A"/>
+  <text class="box" x="262" y="128">2. Enable both mechanisms</text>
+  <text class="box" x="262" y="146">lockfile and table</text>
+  <text class="box" x="262" y="162" style="fill:#a8dede">soak one pipeline cycle</text>
+
+  <rect x="478" y="106" width="196" height="62" rx="6" fill="#16476A"/>
+  <text class="box" x="492" y="128">3. Remove the table setting</text>
+  <text class="box" x="492" y="146">lockfile only</text>
+  <text class="box" x="492" y="162" style="fill:#a8dede">still reversible</text>
+
+  <rect x="692" y="106" width="132" height="62" rx="6" fill="#c4873b"/>
+  <text class="box on-amber" x="704" y="128">4. Drop grants</text>
+  <text class="box on-amber" x="704" y="146">then the table</text>
+  <text class="box on-amber" x="704" y="162">last, not first</text>
+
+  <path d="M230 137 H244" stroke="#132440" stroke-width="1.6"/>
+  <path d="M248 137 L238 132 L238 142 Z" fill="#132440"/>
+  <path d="M460 137 H474" stroke="#132440" stroke-width="1.6"/>
+  <path d="M478 137 L468 132 L468 142 Z" fill="#132440"/>
+  <path d="M674 137 H688" stroke="#132440" stroke-width="1.6"/>
+  <path d="M692 137 L682 132 L682 142 Z" fill="#132440"/>
+  <text class="note" x="34" y="196" style="fill:#2a6f6f">At every step, a run either takes a lock or refuses to start. Rollback is a file revert.</text>
+
+  <rect x="20" y="232" width="820" height="150" rx="8" fill="#BF092F" fill-opacity="0.05" stroke="#BF092F"/>
+  <rect x="20" y="232" width="150" height="26" rx="6" fill="#BF092F"/>
+  <text class="lane" x="32" y="250">UNSAFE ORDER</text>
+
+  <rect x="34" y="272" width="196" height="62" rx="6" fill="#132440"/>
+  <text class="box" x="48" y="294">1. Enable the lockfile</text>
+  <text class="box" x="48" y="312">in one backend file</text>
+  <text class="box" x="48" y="328" style="fill:#ffd9e2">writers still on old CLIs</text>
+
+  <rect x="248" y="272" width="212" height="62" rx="6" fill="#BF092F"/>
+  <text class="box" x="262" y="294">Window: no shared record</text>
+  <text class="box" x="262" y="312">old writer takes no lock</text>
+  <text class="box" x="262" y="328" style="fill:#ffd9e2">green apply, silent overlap</text>
+
+  <rect x="478" y="272" width="196" height="62" rx="6" fill="#16476A"/>
+  <text class="box" x="492" y="294">2. Upgrade the rest</text>
+  <text class="box" x="492" y="312">after the overwrite</text>
+  <text class="box" x="492" y="328" style="fill:#a8dede">state already diverged</text>
+
+  <rect x="692" y="272" width="132" height="62" rx="6" fill="#c4873b"/>
+  <text class="box on-amber" x="704" y="294">3. Restore</text>
+  <text class="box on-amber" x="704" y="312">from a version</text>
+  <text class="box on-amber" x="704" y="328">not from a plan</text>
+
+  <path d="M230 303 H244" stroke="#132440" stroke-width="1.6"/>
+  <path d="M248 303 L238 298 L238 308 Z" fill="#132440"/>
+  <path d="M460 303 H474" stroke="#132440" stroke-width="1.6"/>
+  <path d="M478 303 L468 298 L468 308 Z" fill="#132440"/>
+  <path d="M674 303 H688" stroke="#132440" stroke-width="1.6"/>
+  <path d="M692 303 L682 298 L682 308 Z" fill="#132440"/>
+  <text class="note" x="34" y="362" style="fill:#BF092F">The window is invisible in the plan: both runs succeed, and only one of them locked anything.</text>
+
+  <text class="note" x="20" y="408" style="fill:#132440">The configuration file, not the binary version, decides which lock a writer honors.</text>
+</svg></div>
+<p><strong>The order is upgrade, then overlap, then removal.</strong> Upgrade every writer to a CLI that understands the flag, set both mechanisms and soak, then remove the table setting, and only later remove the grants and the table. Each step is reversible until the last one, which is the point of putting it last.</p>
+<p><strong>Two flags help during the change and one is a trap.</strong> A lock timeout lets a waiting run back off and retry instead of failing instantly, which suits CI during a cutover. Disabling the lock removes the only signal the exercise is trying to prove and should never appear in a cutover pipeline.</p>
+<h2 id="rehearse-init-migration-with-snapshots-and-one-writer">Rehearse Init Migration with Snapshots and One Writer</h2>
+<p><strong>The change itself is a line in a backend file.</strong> Everything that makes it safe happens around that line: the freeze, the snapshot, the flags, and the proof that the run afterwards read the same history it read before.</p>
+<p><strong>Freeze the writer set first.</strong> Set the pipeline concurrency for the affected root to one, pause scheduled drift runs, and confirm that no interactive apply is in flight. The freeze is what turns "one writer" from an intention into a fact you can evidence.</p>
+<p><strong>The evidence is three checks, taken at the same moment.</strong> A pipeline queue with no running or queued job for the root, an empty lock record under both mechanisms, and a permission list in which every principal that can write the key has a name and an owner. Two out of three is a guess.</p>
+<p><strong>Snapshot three things, not one.</strong> Pull the state JSON, record the object's version identifier, and note the lineage and serial from that JSON. The version identifier is what a restore actually needs; the lineage is what proves the run after the switch is reading the same history.</p>
+<p><strong>Treat the snapshot as a secret with an expiry.</strong> It contains every attribute the root manages, so it belongs in an encrypted location with a recorded checksum and a deletion date. A copy in a downloads folder is a second copy of the estate's secrets with no owner.</p>
+<p><strong>The init semantics are narrow and worth stating exactly.</strong> Changing the lock settings changes the backend configuration, so a plain init refuses to continue and accepts only <code>-reconfigure</code> or <code>-migrate-state</code>. Because the bucket and key did not move, the reconfigure flag is the correct one: it adopts the new settings without copying state.</p>
+<p><strong>A migration flag on a same-location change is noise, not caution.</strong> It attempts to copy state from the place it already sits, adds prompts and a second credential path, and improves nothing. Use it when the bucket or key moves, and use the reconfigure flag when only the lock mechanism does.</p>
+<p><strong>If the location does move, keep both credentials alive.</strong> A migration reads from the old backend and writes to the new one in a single operation, so revoking the source role first converts a routine copy into a restore exercise. That ordering trap is independent of which lock mechanism is in play.</p>
+<p><strong>Init does not arbitrate between writers.</strong> On a reconfigure it only updates the working directory; the first operation that takes a lock is the plan or apply that follows. This is why the freeze must cover the window around init, not only the apply.</p>
+<p><strong>The first plan after the switch is the acceptance test.</strong> It must acquire the new lock, read the same lineage and serial, and propose no changes. A plan that wants to create resources proves the state was never read, and the correct response is a restore rather than a retry.</p>
+<p><strong>Rollback is the same change in reverse, and it needs the table.</strong> Revert the backend settings, reconfigure, and plan; the old mechanism works only while the table and its grants still exist. That is the real reason deletion waits, because rollback is a configuration change rather than a rebuild.</p>
+<p><strong>Damage is different from rollback.</strong> If the state was truncated or replaced rather than merely re-locked, copy the recorded version back onto the key and compare lineage before any push. A push that bypasses the lineage check turns a recoverable overwrite into an unrecoverable one.</p>
+<p>Figure 5 places the snapshot, the two init flags and the rollback on one timeline.</p>
+<div class="text-center my-4"><svg viewBox="0 0 860 470" width="100%" role="img" aria-labelledby="bb-fig5-title bb-fig5-desc" id="bb-fig5" xmlns="http://www.w3.org/2000/svg">
+  <title id="bb-fig5-title">Before, during and after the lock-mechanism switch, with the snapshot and rollback path</title>
+  <desc id="bb-fig5-desc">Before the switch the root locks through a DynamoDB table and a snapshot records the state object version, lineage and serial. During the switch both mechanisms are configured and init adopts the new settings without copying state. After the switch the lock object is the only record, and rollback reverts the backend file and reconfigures while the table still exists. A restore path copies a recorded noncurrent version onto the key before any push.</desc>
+  <style>
+#bb-fig5 text {font-family:'DM Sans',sans-serif;font-size:12px;fill:#132440}
+#bb-fig5 .title {font-size:16px;font-weight:700}
+#bb-fig5 .sub {font-size:11px;fill:#5a6e82}
+#bb-fig5 .col {font-size:13px;font-weight:700;fill:#ffffff}
+#bb-fig5 .lbl {font-size:12px}
+#bb-fig5 .mono {font-size:11px}
+  </style>
+
+  <rect x="0" y="0" width="860" height="470" rx="10" fill="#f8f9fa"/>
+  <rect x="1" y="1" width="858" height="468" rx="10" fill="none" stroke="#132440" stroke-opacity="0.35"/>
+  <text class="title" x="20" y="30">One backend file, three states of the world</text>
+  <text class="sub" x="20" y="48">The snapshot is taken before step one and outlives every state below it.</text>
+
+  <rect x="20" y="66" width="252" height="26" rx="6" fill="#16476A"/>
+  <text class="col" x="32" y="84">BEFORE: TABLE ONLY</text>
+  <rect x="20" y="96" width="252" height="176" rx="8" fill="#ffffff" stroke="#16476A" stroke-opacity="0.6"/>
+  <text class="lbl" x="34" y="120">backend file names the table</text>
+  <rect x="34" y="132" width="224" height="34" rx="5" fill="#16476A"/>
+  <text class="lbl" x="46" y="154" style="fill:#ffffff">dynamodb_table = &lt;name&gt;</text>
+  <text class="lbl" x="34" y="184">Every run writes an item, then</text>
+  <text class="lbl" x="34" y="202">deletes it on release.</text>
+  <text class="lbl" x="34" y="228" style="fill:#BF092F">The lock record lives in another</text>
+  <text class="lbl" x="34" y="246" style="fill:#BF092F">service, with its own grants.</text>
+  <text class="lbl" x="34" y="264" style="fill:#5a6e82">Reversible at any time.</text>
+
+  <rect x="304" y="66" width="252" height="26" rx="6" fill="#3B9797"/>
+  <text class="col" x="316" y="84">DURING: BOTH RECORDS</text>
+  <rect x="304" y="96" width="252" height="176" rx="8" fill="#3B9797" fill-opacity="0.08" stroke="#3B9797"/>
+  <text class="lbl" x="318" y="120">both settings in the same file</text>
+  <rect x="318" y="132" width="224" height="34" rx="5" fill="#3B9797"/>
+  <text class="lbl" x="330" y="154" style="fill:#ffffff">table and lockfile together</text>
+  <text class="lbl" x="318" y="184">Init reconfigures, not migrates.</text>
+  <text class="lbl" x="318" y="202">No state is copied.</text>
+  <text class="lbl" x="318" y="228">A plan proves the same lineage</text>
+  <text class="lbl" x="318" y="246">and serial, with no changes.</text>
+  <text class="lbl" x="318" y="264" style="fill:#2a6f6f">Soak one full pipeline cycle.</text>
+
+  <rect x="588" y="66" width="252" height="26" rx="6" fill="#132440"/>
+  <text class="col" x="600" y="84">AFTER: LOCKFILE ONLY</text>
+  <rect x="588" y="96" width="252" height="176" rx="8" fill="#132440"/>
+  <text class="lbl" x="602" y="120" style="fill:#e9eef3">the table setting is gone</text>
+  <rect x="602" y="132" width="224" height="34" rx="5" fill="#c4873b"/>
+  <text class="lbl" x="614" y="154" style="fill:#132440">use_lockfile = true</text>
+  <text class="lbl" x="602" y="184" style="fill:#e9eef3">One conditional create, one delete.</text>
+  <text class="lbl" x="602" y="202" style="fill:#e9eef3">The state key and the lock key sit</text>
+  <text class="lbl" x="602" y="220" style="fill:#e9eef3">in the same bucket and policy.</text>
+  <text class="lbl" x="602" y="246" style="fill:#a8dede">One record, one failure point.</text>
+  <text class="lbl" x="602" y="264" style="fill:#a8dede">Table deletion is the last step.</text>
+
+  <path d="M272 184 H300" stroke="#132440" stroke-width="1.6"/>
+  <path d="M304 184 L294 179 L294 189 Z" fill="#132440"/>
+  <path d="M556 184 H584" stroke="#132440" stroke-width="1.6"/>
+  <path d="M588 184 L578 179 L578 189 Z" fill="#132440"/>
+
+  <rect x="20" y="298" width="820" height="54" rx="8" fill="#16476A" fill-opacity="0.08" stroke="#16476A" stroke-opacity="0.5"/>
+  <text class="lbl" x="34" y="318" font-weight="700">Snapshot, taken before step one</text>
+  <text class="lbl" x="34" y="338">object version identifier · lineage · serial · checksum · encrypted location · deletion date</text>
+
+  <path d="M714 274 V286 H286 V274" fill="none" stroke="#c4873b" stroke-width="1.8" stroke-dasharray="6 4"/>
+  <path d="M286 274 L281 284 L291 284 Z" fill="#c4873b"/>
+
+  <rect x="20" y="368" width="404" height="74" rx="8" fill="#c4873b" fill-opacity="0.12" stroke="#c4873b"/>
+  <text class="lbl" x="34" y="390" font-weight="700" style="fill:#8a5a1f">ROLLBACK</text>
+  <text class="lbl" x="34" y="408">revert the backend file, reconfigure, plan</text>
+  <text class="lbl" x="34" y="426">needs the table and its grants intact</text>
+
+  <rect x="432" y="368" width="408" height="74" rx="8" fill="#BF092F" fill-opacity="0.06" stroke="#BF092F" stroke-opacity="0.55"/>
+  <text class="lbl" x="446" y="390" font-weight="700" style="fill:#BF092F">RESTORE</text>
+  <text class="lbl" x="446" y="408">copy the recorded version onto the key</text>
+  <text class="lbl" x="446" y="426">compare lineage before any push</text>
+</svg></div>
+<p><strong>Canary one root, then move in waves.</strong> Pick the root with the smallest blast radius, run the full sequence, and leave it for a soak covering at least one scheduled pipeline cycle. The wave after that is a copy of a known-good procedure, not a second experiment.</p>
+<p><strong>Reverse migration deserves one rehearsal, not a design.</strong> Going back to DynamoDB needs a table with the documented partition key and the grants restored; it is a rollback path, not a target architecture. Rehearse it once on the canary so the runbook is a transcript rather than a theory.</p>
+<p><strong>Record four artefacts and keep them together.</strong> The pre-change snapshot with its version identifier, the init output naming the backend, the post-change plan with its exit code, and the rollback result. The next reader should be able to tell which lock was active at each step without asking anyone.</p>
+<h2 id="prove-lock-contention-and-recover-only-a-stale-lock">Prove Lock Contention and Recover Only a Stale Lock</h2>
+<p><strong>A lock you have never seen work is a hope.</strong> Contention is the only test that proves the new mechanism is engaged, and it is harmless when it runs on a throwaway key whose state manages nothing that matters.</p>
+<p><strong>Design the exercise so both outcomes are boring.</strong> The holder should be a run you can kill, the state should be disposable, and the recovery should be a command you have already read once. If the exercise can damage a real environment, it is not an exercise.</p>
+<p><strong>Two records mean two failure points.</strong> During the overlap window, a stale table item and a stale lock object are independent problems, and clearing one leaves the other blocking. The lab has to show that, or the cutover runbook will tell someone to clear the wrong record.</p>
+<p><strong>Staleness is an age, not a feeling.</strong> Compare the lock's creation time with the longest apply that root has ever run, then add a margin; a lock older than that with no matching job is a candidate, and a lock younger than that is a reason to wait.</p>
+<p><strong>CloudTrail is not evidence unless data events are on.</strong> Object-level writes are not recorded by default, so an empty event history usually means nobody enabled the trail, not that nobody wrote. Check the trail configuration before you cite its silence.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Rehearse the lock migration</h4><p><strong>Status: design-only.</strong> No cloud resources are created by reading this, and no identifier below is real. The exercise needs a disposable prefix, not a disposable environment.</p>
+<p><strong>Prerequisites.</strong> Terraform CLI 1.17.1, an S3 prefix with versioning and a policy copied from production, one DynamoDB table if you are rehearsing the overlap, two terminals, and a role holding exactly the grants from the permission section.</p>
+<p><strong>Setup.</strong> One lab root whose only resource is the built-in <code>terraform_data</code> with a local-exec provisioner that sleeps for two minutes, plus a backend file whose key sits under a lab prefix. The sleep is what makes the contention window long enough to observe.</p>
+<ol><li>Apply in terminal A and, while the sleep runs, read the lock object's metadata and body. Expect an object beside the state key naming the lock ID, the operation, the holder and the start time.</li><li>Plan in terminal B. Expect an error naming the lock ID, the state path, the holder and the creation time, and record all four fields.</li><li>Plan again in terminal B with a lock timeout of ten seconds. Expect the same error after the wait, not a silent queue and not a second lock.</li><li>Kill terminal A while the sleep still runs. Expect the lock object to remain, because nothing in the mechanism expires it.</li><li>Prove there is no writer before touching anything: check the pipeline queue, compare the lock age with the longest apply, confirm the audit trail records object writes, and list the principals that can write the key.</li><li>Force-unlock with the recorded ID, then plan. Expect a fresh lock, the same lineage and serial, and no proposed changes.</li><li>Repeat steps 1 and 2 with both mechanisms configured. Expect the table item and the lock object to exist together, and expect clearing either one alone to leave the run blocked.</li><li>Roll back: restore the previous backend file, reconfigure, and plan. Expect the old mechanism to take the lock and the plan to stay empty.</li></ol>
+<div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Check</th><th>Evidence</th><th>Pass looks like</th></tr></thead><tbody><tr><td>Lock engaged</td><td>lock object metadata</td><td>object beside the state key, body names the holder</td></tr><tr><td>Contention reported</td><td>plan error</td><td>lock ID, path, holder and creation time all present</td></tr><tr><td>Timeout honoured</td><td>second plan</td><td>same error after the wait, no silent proceed</td></tr><tr><td>Stale lock survives</td><td>killed run</td><td>lock still present, nothing expired it</td></tr><tr><td>Recovery</td><td>force-unlock output</td><td>fresh lock, same lineage, empty plan</td></tr><tr><td>Dual lock</td><td>table item and lock object</td><td>either record alone still blocks</td></tr><tr><td>Rollback</td><td>plan after revert</td><td>empty plan under the old mechanism</td></tr></tbody></table></div>
+<p><strong>Expected observation.</strong> Every failure names the holder, every recovery is a proof followed by one command, and the dual-lock run never proceeds on a single cleared record.</p>
+<p><strong>Failure checks.</strong> A lock that is never observed means the setting never reached the backend file. A force-unlock attempted before the writer check fails the lab. A rollback that needs a new table means the table was deleted before the soak ended.</p>
+<p><strong>Cost.</strong> One bucket prefix, a handful of object versions and a short-lived table; the sleep spends runner minutes, not infrastructure.</p>
+<p><strong>Cleanup.</strong> Delete the lab prefix and its versions, remove the table, and keep the sanitized transcripts rather than the raw ones.</p>
+<p><strong>Evidence to keep.</strong> The contention error with its four fields, the lock body, the dual-lock observation, the rollback plan, and the inventory of every principal able to write the key.</p></div>
+<p><strong>What the exercise proves, and what it does not.</strong> It proves the writer respects the lock, the error names the holder, and the recovery clears the right record. It does not prove that every writer respects it; only the configuration inventory and the independent permission review can say that.</p>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Remote State, Locking and Environment Boundaries</h5><p class="text-muted small mb-2">Design shared state access across S3, Azure, GCS and HCP without confusing locks with isolation</p><a href="remote-backends-locking-environments.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

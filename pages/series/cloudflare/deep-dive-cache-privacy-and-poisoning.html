@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Analyze how keys, headers, and untrusted inputs affect shared reuse. Model a cache key as a data-sharing boundary." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="cache privacy, cache poisoning, cache keys, security" />
+    <meta property="og:title" content="Cache Privacy and Poisoning: Test the Boundary" />
+    <meta property="og:description" content="Analyze how keys, headers, and untrusted inputs affect shared reuse" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-05" />
+    <meta property="article:modified_time" content="2026-11-05" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/cloudflare/deep-dive-cache-privacy-and-poisoning.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/cloudflare/deep-dive-cache-privacy-and-poisoning-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/cloudflare/deep-dive-cache-privacy-and-poisoning-tw.jpg" />
+
+    <title>Cache Privacy and Poisoning: Test the Boundary - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/cloudflare/deep-dive-cache-privacy-and-poisoning.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" id="prism-theme" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css" id="prism-default" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-dark.min.css" id="prism-dark" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-twilight.min.css" id="prism-twilight" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-okaidia.min.css" id="prism-okaidia" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-solarizedlight.min.css" id="prism-solarizedlight" disabled />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/toolbar/prism-toolbar.min.css" />
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Cloudflare</a>
+                <h1 class="display-4 fw-bold mb-3">Cache Privacy and Poisoning: Test the Boundary</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 5, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>29 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Analyze how keys, headers, and untrusted inputs affect shared reuse</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#a-shared-cache-reuses-one-response-across-requests" onclick="closeNav()">A Shared Cache Reuses One Response Across Requests</a></li><li><a href="#unkeyed-inputs-can-change-a-cached-representation" onclick="closeNav()">Unkeyed Inputs Can Change a Cached Representation</a></li><li><a href="#normalization-cookies-and-authorization" onclick="closeNav()">Normalization, Cookies, and Authorization</a></li><li><a href="#a-small-matrix-that-exposes-cache-confusion" onclick="closeNav()">A Small Matrix That Exposes Cache Confusion</a></li><li><a href="#analyze-a-local-cache-policy-fixture" onclick="closeNav()">Analyze a Local Cache-Policy Fixture</a></li><li><a href="#prove-the-correct-policy-separates-two-principals" onclick="closeNav()">Prove the Correct Policy Separates Two Principals</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="a-shared-cache-reuses-one-response-across-requests">A Shared Cache Reuses One Response Across Requests</h2>
+<p>A property manager labels each parcel locker with the street address, 14 Mill Street. The apartment number is missing. The first package is for Flat 2; the next person who asks for 14 Mill Street gets it, even from Flat 1. The locker did what its label said. The label was the bug.</p>
+<p><strong>The edge returns bytes by string, not by person.</strong> It does not recognize Alice; it computes a key from the request and serves whatever is stored under it. Alice and Bob both request <code>/account</code> with different session cookies, the default key is identical, and whoever is stored first is served to both.</p>
+<p>The vocabulary names the controls:</p>
+<ul><li>A <strong>shared cache</strong> stores one response for many users; the Cloudflare edge is shared, a browser cache is private.</li><li>A <strong>cache key</strong> is the string used to store and find a representation. Same key means same bytes.</li><li>A <strong>representation</strong> is the stored body plus the headers that survived storage.</li><li>An <strong>unkeyed input</strong> changes the representation but is absent from the key.</li><li>A <strong>principal</strong> is the identity whose data appears in the response.</li><li>A <strong>hit</strong> returns a fresh entry; a <strong>miss</strong> asks the origin; a <strong>bypass</strong> does not store or reuse.</li></ul>
+<div class="highlight-box">
+<h4 class="highlight-title"><i class="fas fa-link me-2"></i>The key is a sharing set</h4>
+<p><strong>The key is a data-sharing boundary, not a lookup optimization.</strong> Every request that maps to <code>key(request)</code> joins the same sharing set. For every input that changes the representation, either include it in the key or ensure it cannot change the representation. Partition or sanitize, and know which one you chose.</p>
+</div>
+<p><strong>Default key:</strong> the full URL, the Origin header, method-override headers, and forwarding headers such as x-forwarded-host (<a href="https://developers.cloudflare.com/cache/how-to/cache-keys/">Cache keys</a>). <strong>Not in the key:</strong> the Cookie and Authorization headers. That is a starting point, not a privacy policy.</p>
+<p>The plan boundary is part of the design. Custom header, cookie, host, and user fields such as country and language are Enterprise-only. Free, Pro, and Business can ignore or sort query strings, cache by device type, and enable Cache Deception Armor, but cannot add a cookie or arbitrary header to the key (<a href="https://developers.cloudflare.com/cache/how-to/cache-keys/">Cache keys availability</a>). On those plans, a personalized page should bypass, not get a clever key. At writing time, Cache Rules include 10 rules on Free, 25 on Pro, 50 on Business, and 300 on Enterprise (<a href="https://developers.cloudflare.com/cache/how-to/cache-rules/">Cache Rules</a>).</p>
+<p>Ask three questions: may this request use the cache, what key identifies the object, and may this response be stored. Figure 1 shows the sequence and the refusal branch.</p>
+<div class="mermaid-container"><div class="mermaid-label">A Shared Cache Reuses One Response Across Requests</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["Alice: GET /account<br/>Cookie: session=alice"] --> K["Build key<br/>scheme + host + path + query"]
+    B["Bob: GET /account<br/>Cookie: session=bob"] --> K
+    K --> F{"Fresh entry<br/>under this key?"}
+    F -->|"yes"| H["HIT: return stored bytes"]
+    F -->|"no"| O["Origin renders<br/>for this request"]
+    O --> S{"Response storable?<br/>Cache-Control, Set-Cookie, Vary"}
+    S -->|"yes"| W["Store under the same key"]
+    S -->|"no"| X["BYPASS: serve once,<br/>store nothing"]
+    W --> H
+    H --> R["Every later request<br/>with this key gets these bytes"]
+    X --> Y["Only this requester<br/>sees the response"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,B,O primary;
+    class K,F,W,R secondary;
+    class H,S,Y ok;
+    class X danger;
+</pre></div>
+<p>Figure 2 redraws the request as layers: clients outside the trust boundary, the edge owning the key and entry, the origin deciding what the response means.</p>
+<div class="text-center my-4"><svg viewBox="0 0 860 420" width="100%" role="img" aria-labelledby="fig2-title fig2-desc" xmlns="http://www.w3.org/2000/svg" id="svg-40da885eb9">
+  <title id="fig2-title">Three layers around a shared cache key</title>
+  <desc id="fig2-desc">Two clients with different session cookies reach one edge cache. The key builder includes the URL and selected headers but not the cookie. A stored entry is returned to both clients. The origin renders per request and its response headers decide whether storage happens.</desc>
+  <rect x="0" y="0" width="860" height="420" rx="10" fill="#f8f9fa"/>
+  <defs>
+    <marker id="fig2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+  <style>
+#svg-40da885eb9 svg {color:#132440}
+#svg-40da885eb9 text {fill:#132440;font-family:system-ui,sans-serif;font-size:12px}
+#svg-40da885eb9 .t {font-size:14px;font-weight:600}
+#svg-40da885eb9 .box {fill:none;stroke:#16476A;stroke-width:1.5}
+#svg-40da885eb9 .zone {fill:none;stroke:#132440;stroke-dasharray:6 4}
+#svg-40da885eb9 .flow {fill:none;stroke:#132440;stroke-width:1.5}
+#svg-40da885eb9 .back {fill:none;stroke:#BF092F;stroke-dasharray:5 4}
+#svg-40da885eb9 marker path {fill:#132440}
+#svg-40da885eb9 /* clients, #svg-40da885eb9 shared edge, #svg-40da885eb9 origin */
+    rect:nth-of-type(1) {fill:#132440;fill-opacity:0.20;stroke:#132440}
+#svg-40da885eb9 rect:nth-of-type(2) {fill:#16476A;fill-opacity:0.26;stroke:#16476A}
+#svg-40da885eb9 rect:nth-of-type(3) {fill:#16476A;fill-opacity:0.24;stroke:#16476A}
+#svg-40da885eb9 rect:nth-of-type(4) {fill:#132440;fill-opacity:0.20;stroke:#132440}
+#svg-40da885eb9 rect:nth-of-type(5) {fill:#16476A;fill-opacity:0.26;stroke:#16476A}
+#svg-40da885eb9 rect:nth-of-type(6) {fill:#c4873b;fill-opacity:0.24;stroke:#c4873b}
+#svg-40da885eb9 rect:nth-of-type(7) {fill:#BF092F;fill-opacity:0.24;stroke:#BF092F}
+#svg-40da885eb9 rect:nth-of-type(8) {fill:#16476A;fill-opacity:0.20;stroke:#16476A}
+#svg-40da885eb9 rect:nth-of-type(9) {fill:#16476A;fill-opacity:0.26;stroke:#16476A}
+#svg-40da885eb9 rect:nth-of-type(10) {fill:#3B9797;fill-opacity:0.24;stroke:#3B9797}
+  </style>
+  <text class="t" x="16" y="30" fill="#132440">One key, one sharing set, three layers</text>
+
+  <rect class="zone" x="16" y="52" width="190" height="320" rx="10"/>
+  <text x="28" y="76" fill="#132440">Clients (private caches)</text>
+  <rect class="box" x="28" y="92" width="166" height="78" rx="6"/>
+  <text x="40" y="116" fill="#132440">Alice</text>
+  <text x="40" y="136" fill="#132440">GET /account</text>
+  <text x="40" y="156" fill="#132440">session=alice</text>
+  <rect class="box" x="28" y="222" width="166" height="78" rx="6"/>
+  <text x="40" y="246" fill="#132440">Bob</text>
+  <text x="40" y="266" fill="#132440">GET /account</text>
+  <text x="40" y="286" fill="#132440">session=bob</text>
+
+  <rect class="zone" x="232" y="52" width="318" height="320" rx="10"/>
+  <text x="244" y="76" fill="#132440">Cloudflare edge: shared cache</text>
+  <rect class="box" x="244" y="92" width="292" height="88" rx="6"/>
+  <text x="256" y="116" fill="#132440">Key builder</text>
+  <text x="256" y="136" fill="#132440">scheme + host + path + query</text>
+  <text x="256" y="156" fill="#132440">Origin + forwarding headers</text>
+  <text x="256" y="174" fill="#132440">Cookie: not included</text>
+  <rect class="box" x="244" y="200" width="292" height="70" rx="6"/>
+  <text x="256" y="224" fill="#132440">Decision</text>
+  <text x="256" y="244" fill="#132440">fresh entry? storable response?</text>
+  <text x="256" y="262" fill="#132440">HIT, MISS, or BYPASS</text>
+  <rect class="box" x="244" y="290" width="292" height="62" rx="6"/>
+  <text x="256" y="314" fill="#132440">Entry: Alice's HTML</text>
+  <text x="256" y="334" fill="#132440">TTL 600 s, key includes no cookie</text>
+
+  <rect class="zone" x="576" y="52" width="268" height="320" rx="10"/>
+  <text x="588" y="76" fill="#132440">Origin (application)</text>
+  <rect class="box" x="588" y="92" width="244" height="88" rx="6"/>
+  <text x="600" y="116" fill="#132440">Renders per request</text>
+  <text x="600" y="136" fill="#132440">reads session, tenant,</text>
+  <text x="600" y="156" fill="#132440">headers, database</text>
+  <text x="600" y="174" fill="#132440">body may differ by principal</text>
+  <rect class="box" x="588" y="200" width="244" height="88" rx="6"/>
+  <text x="600" y="224" fill="#132440">Response headers</text>
+  <text x="600" y="244" fill="#132440">public or private</text>
+  <text x="600" y="264" fill="#132440">Set-Cookie, Vary</text>
+  <text x="600" y="282" fill="#132440">these decide storage</text>
+
+  <line class="flow" x1="194" y1="131" x2="240" y2="131" marker-end="url(#fig2-arrow)"/>
+  <line class="flow" x1="194" y1="261" x2="240" y2="261" marker-end="url(#fig2-arrow)"/>
+  <line class="flow" x1="390" y1="180" x2="390" y2="196" marker-end="url(#fig2-arrow)"/>
+  <line class="flow" x1="390" y1="270" x2="390" y2="286" marker-end="url(#fig2-arrow)"/>
+  <line class="back" x1="390" y1="352" x2="390" y2="366" marker-end="url(#fig2-arrow)"/>
+  <text x="300" y="386" fill="#132440">HIT returns the same bytes to Alice and Bob</text>
+  <line class="flow" x1="576" y1="290" x2="540" y2="290" marker-end="url(#fig2-arrow)"/>
+  <text x="588" y="314" fill="#132440">origin response crosses</text>
+  <text x="588" y="332" fill="#132440">the storage boundary</text>
+</svg></div>
+<p>The cache makes an equality decision, not a trust decision. Security lives in the key, in storability, or in the application's refusal to vary.</p>
+<p>Shared caches also stack. A browser cache reuses a response for one user; a corporate proxy reuses it for a department; an origin reverse proxy reuses it for every request that reaches it; a Worker cache reuses it inside one data center. A fix at the Cloudflare edge does not fix a Varnish layer behind it. Inventory every cache between the principal and the database, and ask each one the same two questions: what is the key, and what makes this response storable?</p>
+<h2 id="unkeyed-inputs-can-change-a-cached-representation">Unkeyed Inputs Can Change a Cached Representation</h2>
+<p>An unkeyed input is request data that changes the body but not the key. The common cases are ordinary: a custom header, a cookie, a language preference, a GET body, or a path the edge normalizes differently from the origin.</p>
+<p><strong>A header can change the body without changing the key.</strong> Take <code>/quote</code>: Alice sends a currency header and gets a dollar total; Bob sends another and should get the euro total. The key is the URL, so Alice's response is stored and Bob receives her figure. No attacker is involved.</p>
+<div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Request</th><th>Header sent</th><th>Origin would render</th><th>Key used</th><th>Result under URL-only key</th></tr></thead><tbody><tr><td>Alice: <code>/quote</code></td><td><code>X-Currency: USD</code></td><td><code>$100</code></td><td><code>/quote</code></td><td>Response stored</td></tr><tr><td>Bob: <code>/quote</code></td><td><code>X-Currency: EUR</code></td><td><code>€92</code></td><td><code>/quote</code></td><td>Served Alice's <code>$100</code></td></tr></tbody></table></div>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-triangle-exclamation me-2"></i>Cache poisoning: one request writes for everyone</h4>
+<p><strong>Make it reflected and the leak becomes poisoning.</strong> A support page prints the X-Client-Name header unescaped. An attacker sends a marker, the origin reflects it, the response is public and cacheable, and the next visitor receives attacker HTML from the edge. One request wrote an entry others read (<a href="https://developers.cloudflare.com/cache/cache-security/avoid-web-poisoning/">Avoid web cache poisoning</a>). The precondition is an application reflecting an input the key did not cover.</p>
+</div>
+<p>Cloudflare's guidance is blunt: do not rely on header values that are not in the key, do not reflect untrusted headers, and remember that GET bodies are cached but not keyed; bypass or use POST (<a href="https://developers.cloudflare.com/cache/cache-security/avoid-web-poisoning/">Avoid web cache poisoning</a>). The forwarding headers in the default key reduce one classic host-header family, not every header an application reads.</p>
+<p>The table splits responsibility. On Free, Pro, and Business the answer is often bypass, because selective key controls are Enterprise-only.</p>
+<div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Input</th><th>In the default key?</th><th>Free, Pro, Business control</th><th>Enterprise control</th><th>Failure if left unkeyed</th></tr></thead><tbody><tr><td>Query string</td><td>Yes, the full query</td><td>Ignore or sort query string; bypass by rule expression</td><td>Include or exclude specific parameters</td><td>Ignoring the query merges <code>?user=alice</code> and <code>?user=bob</code> into one entry</td></tr><tr><td>Cookie</td><td>No</td><td>Bypass on a cookie name with a rule expression</td><td>Include a cookie name and value in the key</td><td>Alice's page is stored and served to Bob; per-session keys destroy hit rate and single-file purge</td></tr><tr><td>Authorization</td><td>No</td><td>Send <code>private</code> or <code>no-store</code>; bypass the API path; Origin Cache Control is on by default</td><td>Bypass or origin <code>no-store</code>; keying on a bearer token is not authorization</td><td>A per-token JSON response is reused across tokens when it says <code>public</code></td></tr><tr><td>Custom header</td><td>No</td><td>Cannot add it; bypass the route or stop reflecting it</td><td>Include the header in the key</td><td>Currency or tenant mismatch; a reflected header becomes stored XSS</td></tr><tr><td>Accept-Language with Vary</td><td>No, until Vary is configured</td><td>Enable the Cache Rules Vary setting and normalize the header</td><td>Same, plus a custom key if needed</td><td>One language is served to everyone, or worse, a locale-specific price</td></tr><tr><td>GET body</td><td>No, but the body is cached</td><td>Make GET idempotent, bypass, or reject bodies</td><td>Same; the body cannot be added to the key</td><td>An attacker's body changes the cached response for later readers</td></tr><tr><td>Normalized path</td><td>Key uses the normalized URL</td><td>Enable Normalize URLs to origin</td><td>Same</td><td>Two paths share one key while the origin routes them to different content</td></tr></tbody></table></div>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-lock me-2"></i>Authorization is not a cache signal</h4>
+<p><strong>The Authorization row deserves care.</strong> With Origin Cache Control on, the default on Free, Pro, and Business, an authorized request caches only with public, s-maxage, or must-revalidate. On Enterprise it is off by default, and the Authorization header alone does not prevent caching (<a href="https://developers.cloudflare.com/cache/concepts/cache-responses/">Cache responses</a>). The application must mark a per-token response private.</p>
+</div>
+<p>Figure 3 traces the poisoning path. It succeeds only when the header changes the body, the response is storable, the attacker can prime, and the victim maps to the same key.</p>
+<div class="mermaid-container"><div class="mermaid-label">Unkeyed Inputs Can Change a Cached Representation</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+sequenceDiagram
+    autonumber
+    participant A as Attacker
+    participant E as Edge cache
+    participant O as Origin
+    participant V as Victim
+    A->>E: GET /support?q=refund<br/>X-Client-Name: attacker-marker
+    E->>O: forward request, header not in key
+    O-->>E: 200 HTML reflects marker<br/>Cache-Control: public, max-age=600
+    E->>E: store under /support?q=refund
+    E-->>A: poisoned response
+    V->>E: GET /support?q=refund<br/>no attacker header
+    alt fresh entry exists
+        E-->>V: HIT with attacker-marker in HTML
+    else expired, purged, or not storable
+        E->>O: forward victim request
+        O-->>V: clean HTML
+    end
+</pre></div>
+<p>Those are the preconditions. Remove one and it fails: <code>private</code> removes storability, a different query removes key equality, a key including the header removes the gap. A WAF may inspect the attacker and still let a clean victim read the entry.</p>
+<p>Attackers also choose when to prime. A response cached for 600 seconds gives an attacker a 600-second window in which every matching victim reads the poisoned entry. A short TTL reduces the window; it does not remove the bug. Purging is containment, not a fix, because the next request can refill the entry.</p>
+<h2 id="normalization-cookies-and-authorization">Normalization, Cookies, and Authorization</h2>
+<p>Normalization is where two systems disagree about "the same URL." Cloudflare always collapses adjacent slashes. <strong>Normalize incoming URLs</strong> runs before rules, WAF, Workers, and Access. <strong>Normalize URLs to origin</strong> controls what the origin receives and is off by default (<a href="https://developers.cloudflare.com/rules/normalization/settings/">URL normalization settings</a>).</p>
+<p>That gap is a surface. With incoming on and to-origin off, the edge can key <code>/pricing</code> and <code>/%70ricing</code> as one object while the origin sees two targets. If it routes them differently, one key holds two representations. Cloudflare recommends enabling Normalize URLs to origin with custom keys or device type to keep key and origin aligned and prevent poisoning (<a href="https://developers.cloudflare.com/cache/how-to/cache-keys/">Cache keys</a>). All plans.</p>
+<p><strong>Vary has the same trap.</strong> It is available on all plans, but it is off unless the rule defines it.</p>
+<div class="highlight-box amber">
+<h4 class="highlight-title"><i class="fas fa-filter me-2"></i>Vary normalize is lossy</h4>
+<p>The Vary setting is off if the vary object is omitted; a wildcard Vary always bypasses. When enabled, each header gets normalize, passthrough, or bypass (<a href="https://developers.cloudflare.com/cache/concepts/vary/">Vary</a>). Normalize is lossy: it lowercases, sorts, drops quality values except q=0, strips region variants, and drops values outside an allowlist. Good for Accept-Language; dangerous when the exact value selects a tenant. For generic headers it only combines duplicate lines and trims whitespace; the origin header is not rewritten. Test the exact header the application reads.</p>
+</div>
+<p><strong>Cookies are the identity channel the cache cannot see.</strong> The <code>Cookie</code> header is not in the default key, and a <code>Set-Cookie</code> response depends on plan and rule. With Origin Cache Control on and the default level, Cloudflare preserves the header and does not store; an eligible rule with no explicit edge TTL keeps it but still refuses storage, so every request misses; an explicit Edge TTL override strips it and stores. On Enterprise with Origin Cache Control off, the default may cache with the cookie stripped. The header is not portable.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-lightbulb me-2"></i>Cookie is not a cache policy</h4>
+<p>The most consequential cookie mistake is treating Set-Cookie as a universal "do not cache" signal. Its protection depends on the plan and the rule: an explicit Edge TTL override strips it and stores the response, and Enterprise accounts with Origin Cache Control disabled can cache it by default. A personalized page needs <code>private, no-store</code> or an explicit bypass, not a hopeful cookie.</p>
+</div>
+<p><strong>A Vary on Cookie is not a privacy switch.</strong> The setting must be enabled, and then it partitions per session: unbounded cardinality, a poor hit ratio, and purge keys the dashboard cannot reproduce. Bypass authenticated routes instead.</p>
+<p><strong>Authorization is plan-sensitive, and the edge cannot see token scope.</strong> If an API response differs by bearer token, send a private, no-store response or bypass the route.</p>
+<p>Figure 4 shows the boundary and the assumption: the key includes what the edge selected; the origin may depend on what the key never saw.</p>
+<div class="text-center my-4"><svg viewBox="0 0 860 420" width="100%" role="img" aria-labelledby="fig4-title fig4-desc" xmlns="http://www.w3.org/2000/svg" id="svg-093de15529">
+  <title id="fig4-title">Inputs, key membership, and the representation assumption</title>
+  <desc id="fig4-desc">URL path, Cookie, Authorization, and Accept-Language are shown against one cache key. Path is included; Cookie and Authorization are not; Accept-Language is included only when Vary is configured. The origin representation can therefore differ for requests that share a key.</desc>
+  <rect x="0" y="0" width="860" height="420" rx="10" fill="#f8f9fa"/>
+  <defs>
+    <marker id="fig4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+  <style>
+#svg-093de15529 svg {color:#132440}
+#svg-093de15529 text {fill:#132440;font-family:system-ui,sans-serif;font-size:12px}
+#svg-093de15529 .t {font-size:14px;font-weight:600}
+#svg-093de15529 .box {fill:none;stroke:#16476A;stroke-width:1.5}
+#svg-093de15529 .zone {fill:none;stroke:#132440;stroke-dasharray:6 4}
+#svg-093de15529 .inc {fill:none;stroke:#3B9797;stroke-width:1.6}
+#svg-093de15529 .exc {fill:none;stroke:#BF092F;stroke-width:1.6;stroke-dasharray:5 4}
+#svg-093de15529 marker path {fill:#132440}
+#svg-093de15529 /* request inputs, #svg-093de15529 key, #svg-093de15529 origin representation */
+    rect:nth-of-type(1) {fill:#132440;fill-opacity:0.20;stroke:#132440}
+#svg-093de15529 rect:nth-of-type(2) {fill:#3B9797;fill-opacity:0.24;stroke:#3B9797}
+#svg-093de15529 rect:nth-of-type(3) {fill:#BF092F;fill-opacity:0.22;stroke:#BF092F}
+#svg-093de15529 rect:nth-of-type(4) {fill:#BF092F;fill-opacity:0.22;stroke:#BF092F}
+#svg-093de15529 rect:nth-of-type(5) {fill:#c4873b;fill-opacity:0.22;stroke:#c4873b}
+#svg-093de15529 rect:nth-of-type(6) {fill:#132440;fill-opacity:0.20;stroke:#132440}
+#svg-093de15529 rect:nth-of-type(7) {fill:#3B9797;fill-opacity:0.26;stroke:#3B9797}
+#svg-093de15529 rect:nth-of-type(8) {fill:#c4873b;fill-opacity:0.24;stroke:#c4873b}
+#svg-093de15529 rect:nth-of-type(9) {fill:#BF092F;fill-opacity:0.24;stroke:#BF092F}
+#svg-093de15529 rect:nth-of-type(10) {fill:#16476A;fill-opacity:0.20;stroke:#16476A}
+#svg-093de15529 rect:nth-of-type(11) {fill:#16476A;fill-opacity:0.26;stroke:#16476A}
+#svg-093de15529 rect:nth-of-type(12) {fill:#16476A;fill-opacity:0.24;stroke:#16476A}
+#svg-093de15529 rect:nth-of-type(13) {fill:#BF092F;fill-opacity:0.26;stroke:#BF092F}
+#svg-093de15529 rect:nth-of-type(14) {fill:#c4873b;fill-opacity:0.22;stroke:#c4873b}
+  </style>
+  <text class="t" x="16" y="28" fill="#132440">What the key sees, and what the origin sees</text>
+
+  <rect class="zone" x="16" y="52" width="240" height="300" rx="10"/>
+  <text x="28" y="76" font-weight="600" fill="#132440">Request inputs</text>
+  <rect class="box" x="28" y="94" width="216" height="46" rx="6"/>
+  <text x="40" y="122" fill="#132440">URL path (normalized)</text>
+  <rect class="exc" x="28" y="154" width="216" height="46" rx="6"/>
+  <text x="40" y="182" fill="#132440">Cookie: session=alice</text>
+  <rect class="exc" x="28" y="214" width="216" height="46" rx="6"/>
+  <text x="40" y="242" fill="#132440">Authorization: Bearer ...</text>
+  <rect class="box" x="28" y="274" width="216" height="46" rx="6"/>
+  <text x="40" y="302" fill="#132440">Accept-Language: en-US</text>
+
+  <rect class="zone" x="300" y="52" width="240" height="300" rx="10"/>
+  <text x="312" y="76" font-weight="600" fill="#132440">Cache key</text>
+  <rect class="box" x="312" y="94" width="216" height="86" rx="6"/>
+  <text x="324" y="118" fill="#132440">scheme + host + path</text>
+  <text x="324" y="140" fill="#132440">query + Origin</text>
+  <text x="324" y="162" fill="#132440">forwarding headers</text>
+  <rect class="box" x="312" y="198" width="216" height="62" rx="6"/>
+  <text x="324" y="222" fill="#132440">Vary headers</text>
+  <text x="324" y="244" fill="#132440">only when configured</text>
+  <rect class="box" x="312" y="278" width="216" height="42" rx="6"/>
+  <text x="324" y="304" fill="#132440">no Cookie, no Authorization</text>
+
+  <rect class="zone" x="584" y="52" width="260" height="300" rx="10"/>
+  <text x="596" y="76" font-weight="600" fill="#132440">Origin representation</text>
+  <rect class="box" x="596" y="94" width="236" height="70" rx="6"/>
+  <text x="608" y="118" fill="#132440">Alice's name, cart,</text>
+  <text x="608" y="138" fill="#132440">CSRF token, tenant</text>
+  <text x="608" y="156" fill="#132440">from the session</text>
+  <rect class="box" x="596" y="184" width="236" height="70" rx="6"/>
+  <text x="608" y="208" fill="#132440">Bob's name, cart,</text>
+  <text x="608" y="228" fill="#132440">token, tenant</text>
+  <text x="608" y="246" fill="#132440">from his session</text>
+  <rect class="box" x="596" y="274" width="236" height="46" rx="6"/>
+  <text x="608" y="302" fill="#132440">same key, different bytes</text>
+
+  <line class="inc" x1="256" y1="117" x2="308" y2="117" marker-end="url(#fig4-arrow)"/>
+  <text x="258" y="108" fill="#132440">in key</text>
+  <line class="exc" x1="256" y1="177" x2="308" y2="220" marker-end="url(#fig4-arrow)"/>
+  <text x="258" y="168" fill="#132440">not in key</text>
+  <line class="exc" x1="256" y1="237" x2="308" y2="238" marker-end="url(#fig4-arrow)"/>
+  <text x="258" y="228" fill="#132440">not in key</text>
+  <line class="inc" x1="256" y1="297" x2="308" y2="230" marker-end="url(#fig4-arrow)"/>
+  <text x="258" y="318" fill="#132440">only with Vary</text>
+
+  <line class="inc" x1="540" y1="140" x2="592" y2="140" marker-end="url(#fig4-arrow)"/>
+  <line class="inc" x1="540" y1="220" x2="592" y2="220" marker-end="url(#fig4-arrow)"/>
+  <text x="544" y="120" fill="#132440">key selected</text>
+  <text x="544" y="200" fill="#132440">origin may differ</text>
+
+  <rect x="16" y="366" width="828" height="40" rx="6" fill="#132440" style="fill:#132440;fill-opacity:1.00" stroke="#132440" stroke-dasharray="5 4"/>
+  <text x="28" y="391" font-weight="600" style="fill:#f8f9fa">Assumption to test:</text>
+  <text x="150" y="391" style="fill:#f8f9fa">same key means same representation. Normalization can collapse distinct inputs into one key.</text>
+</svg></div>
+<p>The PayPal case is the canonical confusion. In 2017 Omer Gil showed that <code>/myaccount/home/stylesheet.css</code> returned the personalized account page because the origin treated the extra segment as the dynamic route while the cache treated <code>.css</code> as static. Reported exposure included names, account balance, and partial card data (<a href="https://omergil.blogspot.com/2017/02/web-cache-deception-attack.html">Gil, 2017</a>). No header was involved; the path was the unkeyed meaning.</p>
+<p><strong>Neither layer can do the other's job.</strong> Cloudflare builds the key, applies rules, honors Vary when configured, refuses private and no-store, applies plan-specific cookie behavior, and offers Cache Deception Armor. The application classifies responses, sends correct cache headers, never reflects unkeyed input, authenticates before rendering, normalizes both layers the same way, and tests two principals.</p>
+<h2 id="a-small-matrix-that-exposes-cache-confusion">A Small Matrix That Exposes Cache Confusion</h2>
+<p>A small matrix finds the dangerous cell. Ask: does the key cover every varying input, does the representation vary by principal, and is it storable?</p>
+<p>Four cells: key covers and storable is correct partitioning, at cardinality cost; key covers and not storable is safe but idle; key misses and not storable is safe by refusal, at origin cost; key misses and storable is <strong>leak or poison</strong>. If the representation is invariant, an unkeyed input is harmless but fragile.</p>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-code-branch me-2"></i>Cache confusion: believing the wrong cell</h4>
+<p><strong>Cache confusion is believing one cell while operating in another.</strong> Vary on Cookie assumed to partition, but the Vary setting is off. A private response assumed to protect, but a later Edge TTL override stores it. A .jpg path assumed static, but the origin aliases it to a personalized route and the cache stores HTML.</p>
+</div>
+<p><strong>Deception has four concrete preconditions.</strong> The origin aliases a dynamic page under a static path; the cache stores by extension or rule; the victim is authenticated and lured; the attacker can fetch the same URL. <strong>Web cache deception</strong> uses exactly that shape. Cache Deception Armor breaks the second condition by comparing the extension with <code>Content-Type</code> and refusing a mismatch (<a href="https://developers.cloudflare.com/cache/cache-security/cache-deception-armor/">Cache Deception Armor</a>). It is available on all plans but must be enabled in a Cache Rule; it depends on Origin Cache Control, has exceptions such as application/octet-stream, and can be overridden by an origin cache header or Edge TTL. It is a mitigation, not proof that the origin's routing is correct.</p>
+<p>Over-keying spends hit ratio, origin capacity, and purge simplicity; attacker-controlled headers add arbitrary variants, and per-session keys break single-file purge. Under-keying spends privacy and integrity. Bypass spends origin capacity but is honest. Figure 5 shows the repair.</p>
+<p>The matrix is a diagnostic, not a proof. It tells you where to look; it does not tell you which input the origin actually reads. That requires a request trace, a body diff, and a controlled prime-and-probe. A team that fills the matrix from memory has documented its beliefs, not its system.</p>
+<div class="text-center my-4"><svg viewBox="0 0 860 480" width="100%" role="img" aria-labelledby="fig5-title fig5-desc" xmlns="http://www.w3.org/2000/svg" id="svg-3863d61a99">
+  <title id="fig5-title">Before and after a cache-key repair</title>
+  <desc id="fig5-desc">A two-by-two matrix crosses whether the key covers the varying input with whether the response is storable. The URL-only policy leaves the leak-or-poison cell open. The repaired policy either includes the input in the key or refuses storage.</desc>
+  <rect x="0" y="0" width="860" height="480" rx="10" fill="#f8f9fa"/>
+  <defs>
+    <marker id="fig5-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+  <style>
+#svg-3863d61a99 svg {color:#132440}
+#svg-3863d61a99 text {fill:#132440;font-family:system-ui,sans-serif;font-size:12px}
+#svg-3863d61a99 .t {font-size:14px;font-weight:600}
+#svg-3863d61a99 .box {fill:none;stroke:#16476A;stroke-width:1.5}
+#svg-3863d61a99 .bad {fill:none;stroke:#BF092F;stroke-width:2.4;stroke-dasharray:6 4}
+#svg-3863d61a99 .good {fill:none;stroke:#3B9797;stroke-width:1.5}
+#svg-3863d61a99 marker path {fill:#132440}
+#svg-3863d61a99 /* before matrix */
+    rect:nth-of-type(1) {fill:#3B9797;fill-opacity:0.24;stroke:#3B9797}
+#svg-3863d61a99 rect:nth-of-type(2) {fill:#3B9797;fill-opacity:0.22;stroke:#3B9797}
+#svg-3863d61a99 rect:nth-of-type(3) {fill:#BF092F;fill-opacity:0.28;stroke:#BF092F}
+#svg-3863d61a99 rect:nth-of-type(4) {fill:#3B9797;fill-opacity:0.24;stroke:#3B9797}
+#svg-3863d61a99 /* after matrix */
+    rect:nth-of-type(5) {fill:#3B9797;fill-opacity:0.24;stroke:#3B9797}
+#svg-3863d61a99 rect:nth-of-type(6) {fill:#3B9797;fill-opacity:0.22;stroke:#3B9797}
+#svg-3863d61a99 rect:nth-of-type(7) {fill:#3B9797;fill-opacity:0.24;stroke:#3B9797}
+#svg-3863d61a99 rect:nth-of-type(8) {fill:#3B9797;fill-opacity:0.22;stroke:#3B9797}
+#svg-3863d61a99 /* assumption bar */
+    rect:nth-of-type(9) {fill:#132440;fill-opacity:0.20;stroke:#132440}
+  </style>
+
+  <text class="t" x="24" y="28" fill="#132440">Before: URL-only key</text>
+  <text x="24" y="56" fill="#132440">Rows: key covers the varying input?</text>
+  <text x="24" y="76" fill="#132440">Columns: response storable?</text>
+  <text x="210" y="100" font-weight="600" fill="#132440">Storable</text>
+  <text x="326" y="100" font-weight="600" fill="#132440">Not storable</text>
+  <text x="24" y="150" font-weight="600" fill="#132440">Covers</text>
+  <text x="24" y="250" font-weight="600" fill="#132440">Misses</text>
+
+  <rect class="good" x="110" y="108" width="100" height="120" rx="4"/>
+  <text x="122" y="146" fill="#132440">partitioned,</text>
+  <text x="122" y="166" fill="#132440">correct</text>
+  <text x="122" y="190" fill="#132440">cost: variants</text>
+
+  <rect class="good" x="226" y="108" width="100" height="120" rx="4"/>
+  <text x="238" y="146" fill="#132440">safe,</text>
+  <text x="238" y="166" fill="#132440">no reuse</text>
+  <text x="238" y="190" fill="#132440">cache idle</text>
+
+  <rect class="bad" x="110" y="240" width="100" height="120" rx="4"/>
+  <text x="122" y="278" fill="#132440">LEAK or</text>
+  <text x="122" y="298" fill="#132440">POISON</text>
+  <text x="122" y="322" fill="#132440">same bytes</text>
+  <text x="122" y="342" fill="#132440">to two principals</text>
+
+  <rect class="good" x="226" y="240" width="100" height="120" rx="4"/>
+  <text x="238" y="278" fill="#132440">safe by</text>
+  <text x="238" y="298" fill="#132440">refusal</text>
+  <text x="238" y="322" fill="#132440">origin pays</text>
+
+  <line x1="352" y1="228" x2="404" y2="228" stroke="#132440" stroke-width="2" marker-end="url(#fig5-arrow)"/>
+  <text x="350" y="210" fill="#132440">repair</text>
+
+  <text class="t" x="428" y="28" fill="#132440">After: key covers the input, or bypass</text>
+  <text x="428" y="56" fill="#132440">Rows: key covers the varying input?</text>
+  <text x="428" y="76" fill="#132440">Columns: response storable?</text>
+  <text x="614" y="100" font-weight="600" fill="#132440">Storable</text>
+  <text x="730" y="100" font-weight="600" fill="#132440">Not storable</text>
+  <text x="428" y="150" font-weight="600" fill="#132440">Covers</text>
+  <text x="428" y="250" font-weight="600" fill="#132440">Bypass</text>
+
+  <rect class="good" x="514" y="108" width="100" height="120" rx="4"/>
+  <text x="526" y="146" fill="#132440">partitioned,</text>
+  <text x="526" y="166" fill="#132440">correct</text>
+  <text x="526" y="190" fill="#132440">distinct entries</text>
+
+  <rect class="good" x="630" y="108" width="100" height="120" rx="4"/>
+  <text x="642" y="146" fill="#132440">safe,</text>
+  <text x="642" y="166" fill="#132440">no reuse</text>
+  <text x="642" y="190" fill="#132440">cache idle</text>
+
+  <rect class="good" x="514" y="240" width="100" height="120" rx="4"/>
+  <text x="526" y="278" fill="#132440">no shared</text>
+  <text x="526" y="298" fill="#132440">entry</text>
+  <text x="526" y="322" fill="#132440">origin always</text>
+  <text x="526" y="342" fill="#132440">sees request</text>
+
+  <rect class="good" x="630" y="240" width="100" height="120" rx="4"/>
+  <text x="642" y="278" fill="#132440">no shared</text>
+  <text x="642" y="298" fill="#132440">entry</text>
+  <text x="642" y="322" fill="#132440">same as left</text>
+
+  <rect x="24" y="392" width="812" height="64" rx="6" fill="#132440" style="fill:#132440;fill-opacity:1.00" stroke="#132440" stroke-dasharray="5 4"/>
+  <text x="36" y="416" font-weight="600" style="fill:#f8f9fa">Repair A:</text>
+  <text x="104" y="416" style="fill:#f8f9fa">include the varying input in the key.</text>
+  <text x="36" y="438" font-weight="600" style="fill:#f8f9fa">Repair B:</text>
+  <text x="104" y="438" style="fill:#f8f9fa">refuse storage for that route. Repair C: stop varying the representation.</text>
+</svg></div>
+<p><strong>Read the status before the body.</strong> <code>CF-Cache-Status: DYNAMIC</code> means not eligible at request time; BYPASS means eligible but the response was not cacheable. <code>Age</code> appears on HIT, STALE, and UPDATING, not on DYNAMIC or BYPASS, though an origin Age is proxied. Cache-header precedence runs from the Cloudflare-specific header down to CDN-Cache-Control and then Cache-Control (<a href="https://developers.cloudflare.com/cache/concepts/cache-responses/">Cache responses</a>). A body-only test misses the status; a status-only test misses whether the body was personalized.</p>
+<div class="code-widget"><div class="lang-tabs"><button class="lang-tab active" data-lang="bash">Bash</button></div><div class="panels-stack"><div class="lang-panel active" data-panel="bash"><pre><code class="language-bash"># Collect status, age, and cache headers for two principals on one route.
+for who in alice bob; do
+  curl -sS -D "headers-$who.txt" -o "body-$who.html" \
+    -H "Cookie: session=$who" \
+    https://example.com/account
+  printf '%s\n' "--- $who ---"
+  grep -Ei '^(HTTP/|cf-cache-status|age|cache-control|vary|set-cookie)' \
+    "headers-$who.txt"
+done</code></pre></div></div></div>
+<h2 id="analyze-a-local-cache-policy-fixture">Analyze a Local Cache-Policy Fixture</h2>
+<p>A local fixture is a program you control that takes a request, computes a key, renders a representation, and decides whether to store it. It is not a Cloudflare emulator; it is a policy oracle. It makes your assumptions executable and lets you enumerate the matrix before touching a zone. For Enterprise-only controls, the fixture is the honest substitute and must be labeled as a model, not hosted validation.</p>
+<p>Make it adversarial: one input in the key, one not; a cache that stores any <code>200</code> with <code>public</code>; two principals with distinct markers. Run the same sequence with the URL-only policy and the repaired policy, then diff the results.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Guided exercise</span></div><h4>Analyze a Local Cache-Policy Fixture</h4><p><strong>Execution status: design-only. Not executed.</strong> Planning baseline 2026-11-02; documentation re-checked 2026-11-05. No local or hosted run occurred, and no measured result is claimed. Expected observations are acceptance criteria, not findings.</p>
+<p><strong>Prerequisites and plan requirements.</strong> Node.js 22 LTS or current LTS, a terminal, and a temporary directory. The local part needs no Cloudflare account. The optional confirmation needs a domain on Cloudflare, one proxied DNS record, and an origin you control; the Free plan suffices. Enterprise-only custom header or cookie keys cannot be exercised on Free; model them locally. Use invented principals only, and never prime or probe a domain you do not own.</p>
+<p><strong>Minimal setup.</strong> Create three files: <strong>server.mjs</strong> (Node's built-in http module only), <strong>policy.json</strong>, and <strong>run.mjs</strong>. The server exposes:</p>
+<ul><li><code>GET /assets/app.js</code>: fixed JavaScript, <code>public, max-age=86400</code>.</li><li><code>GET /pricing</code>: reads <code>Accept-Language</code>; <code>price=100</code> for <code>en</code>, <code>price=92</code> for <code>fr</code>; <code>public, max-age=300</code>; no <code>Vary</code>.</li><li><code>GET /account</code>: reads <code>session</code>; returns that name plus a CSRF token; <code>private, no-store</code>.</li><li><code>GET /quote</code>: reads <code>X-Currency</code>; <code>total=100</code> or <code>total=92</code>; <code>public, max-age=600</code>.</li><li><code>GET /support</code>: reflects <code>X-Client-Name</code>; <code>public, max-age=600</code>.</li><li><code>GET /api/me</code>: requires <code>Authorization: Bearer alice</code> or <code>bob</code>; returns that principal's JSON with <code>public, max-age=600</code>, modeling the unsafe Enterprise case.</li><li><code>GET /news</code> and <code>GET /news/anything.jpg</code>: both return the same public HTML (<code>public, max-age=300</code>); the <code>.jpg</code> path sends <code>Content-Type: text/html</code>, the deception alias.</li></ul>
+<p><strong>Run the matrix in two passes.</strong> Every probe compares what Alice primed with what Bob receives.</p>
+<div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Step</th><th>URL-only policy</th><th>Repaired policy</th><th>What it proves</th></tr></thead><tbody><tr><td><code>/quote</code>: prime USD, probe EUR</td><td>Bob gets Alice's <code>$100</code></td><td>Bob gets <code>€92</code></td><td>An unkeyed header leaks content</td></tr><tr><td><code>/support</code>: prime a marker, probe clean</td><td>Victim HTML contains the marker</td><td>Bypass or clean HTML</td><td>A reflected header poisons the entry</td></tr><tr><td><code>/pricing</code>: prime <code>en</code>, probe <code>fr</code></td><td>French visitor gets the English price</td><td>Key includes the normalized language</td><td>Locale is content</td></tr><tr><td><code>/account</code>: Alice, then Bob</td><td>Origin <code>private</code> forces a bypass</td><td>The same bypass</td><td>Identity never shares an entry</td></tr><tr><td><code>/api/me</code>: Alice, then Bob</td><td>Bob may receive Alice's JSON</td><td>Bypass or a per-token response</td><td>Authorization is not a key</td></tr><tr><td><code>/news/anything.jpg</code></td><td>Stored <code>text/html</code> under an image URL</td><td>Bypass or 404</td><td>The deception alias is closed</td></tr><tr><td>Re-run the first six after repair</td><td>Three or more cross-principal results</td><td>Zero cross-principal results</td><td>The policy is internally consistent</td></tr></tbody></table></div>
+<p><strong>Optional hosted confirmation.</strong> Deploy the fixture, add a Cache Rule making the support route eligible with a 60-second Edge TTL, prime with the marker, probe without it, and expect a hit, the marker in the body, and a rising age. The probe can use <code>curl -sD -</code>. Delete the rule and purge immediately.</p>
+<p><strong>Expected observations.</strong> The URL-only run should show at least three cross-principal results: currency, support marker, and locale. The repaired run should show zero. The public asset should move from a miss to a hit with age in both runs; if it does not, the fixture stores nothing and the comparison is meaningless.</p>
+<p><strong>Failure checks.</strong> All routes bypass proves nothing; an account hit, an age on a personalized response, or a missing set-cookie each point to a different layer. Identical body hashes across principals mean the renderer ignored identity or the key is shared, and a dynamic status on the support route after the rule means the rule did not match.</p>
+<p><strong>Cost dimensions.</strong> The local run is free: roughly 30 minutes to build and 10 to run. The optional hosted confirmation uses a domain and origin you already have; request volume is negligible and the Free plan suffices. Enterprise custom keys require an Enterprise plan and are design-only here.</p>
+<p><strong>Cleanup.</strong> Stop the server, delete the directory and both results files, delete the test rule, purge the support and quote routes, remove the test DNS record or origin, and discard the invented sessions and tokens. Confirm the account route bypasses and the public asset still works.</p></div>
+<p><strong>The policy file is the thing under test.</strong> Each route maps to a key and a TTL, optionally with extra headers or a bypass, and the runner prints one row per request.</p>
+<div class="code-widget"><div class="lang-tabs"><button class="lang-tab active" data-lang="json">Json</button><button class="lang-tab" data-lang="bash">Bash</button></div><div class="panels-stack"><div class="lang-panel active" data-panel="json"><pre><code class="language-json">{
+  "/quote":   { "key": ["url"], "ttl": 600 },
+  "/pricing": { "key": ["url"], "ttl": 300 },
+  "/support": { "key": ["url"], "ttl": 600 },
+  "/account": { "key": ["url"], "bypass": true }
+}</code></pre></div><div class="lang-panel" data-panel="bash"><pre><code class="language-bash"># URL-only run: start the fixture, send the sequence, keep the rows.
+node run.mjs &gt; results-url-only.jsonl
+
+# Apply the repaired policy, rerun the same sequence, then diff.
+node run.mjs &gt; results-repaired.jsonl
+diff results-url-only.jsonl results-repaired.jsonl</code></pre></div></div></div>
+<p>The fixture cannot prove Cloudflare's behavior; it proves your policy has no internal contradiction. The optional hosted step is the only part that observes the real edge, and it is deliberately narrow: one route, one rule, one marker, one purge.</p>
+<h2 id="prove-the-correct-policy-separates-two-principals">Prove the Correct Policy Separates Two Principals</h2>
+<p><strong>Planned exercise: execution not yet performed.</strong> Documentation was verified on 2026-11-05 against the pages below. No local or hosted run occurred, no product version was tested, and no hit ratio, latency, or leak rate is measured.</p>
+<p><strong>Pass evidence.</strong> For every protected route, send the same request as Alice and Bob and store the full headers plus a body hash. A release candidate passes when:</p>
+<ul><li><strong>Protected routes</strong> return DYNAMIC or BYPASS, carry no Cloudflare age, preserve the set-cookie header, and contain only their own principal's marker.</li><li><strong>Public routes</strong> are byte-identical across principals, move from a miss to a hit, and carry an increasing age.</li><li><strong>Key coverage</strong> shows every body-changing input in the key, from the Rules simulator or trace, or the route bypasses.</li><li><strong>Deception and API</strong> close the alias: the image-extension path bypasses or returns 404, never cached HTML, and the per-token API response is never served from a shared entry.</li></ul>
+<p><strong>Fail evidence.</strong> Any cross-principal marker, any hit on a personalized route, any age on a personalized response, a missing set-cookie, cached HTML under an image extension, or an authorized JSON response shared across tokens. A pass that occurred only because the origin sent a private header is incomplete: it shows the origin header works, not that the rule or key is correct.</p>
+<p><strong>Evidence to keep.</strong> One row per request: timestamp, route, principal, key from the simulator or trace, cache status, age, cookie presence, body hash, marker, rule ids, and the response cache header. The body alone is not evidence; the status alone is not evidence. The pair is.</p>
+<p>Treat the result as a release gate, not a score. <strong>Block</strong> on any cross-principal marker, any hit on a personalized route, or any shared authorized response. <strong>Warn</strong> when a public route stops hitting or when age disappears without a rule change. <strong>Observe</strong> hit ratio and origin load. Re-run the matrix when a Cache Rule, a Vary setting, an origin header, an authentication flow, or a URL normalization setting changes, because each one can move a route from the safe cell to the leak cell.</p>
+<p><strong>Self-check, with explanations.</strong></p>
+<p><em>Why does <code>Vary: Cookie</code> fail to protect a shared page?</em> The Vary setting is off unless the matching Cache Rule defines it, so the cookie may never enter the key. Even when on, it creates one entry per cookie value: unbounded cardinality, a poor hit ratio, and purge keys the dashboard cannot reproduce. Bypass the authenticated route instead.</p>
+<p><em>Why is <code>CF-Cache-Status: DYNAMIC</code> not proof of safety?</em> It means the request was not eligible at request time. That may be a deliberate bypass, a default, or a rule that will be edited later. It does not prove the response is unstorable or that the key excludes the session. Check the rule, the trace, and the response headers, and repeat after any rule change.</p>
+<p><em>Why can two different paths share one cache entry?</em> The key uses the URL Cloudflare normalized, while the origin may receive the original URL when Normalize URLs to origin is off. Baseline normalization, encoded characters, duplicate slashes, and custom keys can all collapse distinct targets. If the origin routes them differently, one key holds two representations; enable normalization to origin and test the exact paths.</p>
+<p><strong>Unresolved limitations.</strong> The fixture and hosted check cover the edge cache only; browser caches, service workers, origin proxies, Worker caches, and Tiered Cache add their own storage and lifetime decisions. <code>CF-Cache-Status</code> is a signal, not a key dump; the key is visible in the Rules simulator or trace, and even there it reflects the configuration at request time. Cache Deception Armor depends on Origin Cache Control and can be overridden by an origin cache header or an Edge TTL rule. Enterprise-only custom keys, plan-specific set-cookie behavior, and authorization behavior were not executed. Vary normalization is lossy and may change. Prices, limits, and entitlements are dated to 2026-11-05 and must be re-checked before publication. Finally, cache poisoning and web cache deception are attacks on systems you own or are authorized to test; the experiment is limited to invented data on a controlled hostname.</p>
+<p><strong>References</strong> (verified 2026-11-05):</p>
+<ul><li>Cloudflare Cache: https://developers.cloudflare.com/cache/</li><li>Cache keys: https://developers.cloudflare.com/cache/how-to/cache-keys/</li><li>Cache Rules: https://developers.cloudflare.com/cache/how-to/cache-rules/</li><li>Cache Rules settings, including Vary: https://developers.cloudflare.com/cache/how-to/cache-rules/settings/</li><li>Vary: https://developers.cloudflare.com/cache/concepts/vary/</li><li>Cache responses and <code>CF-Cache-Status</code>: https://developers.cloudflare.com/cache/concepts/cache-responses/</li><li>Set-Cookie and cache behavior: https://developers.cloudflare.com/cache/concepts/cache-behavior/</li><li>Origin Cache Control: https://developers.cloudflare.com/cache/concepts/cache-control/</li><li>Avoid web cache poisoning: https://developers.cloudflare.com/cache/cache-security/avoid-web-poisoning/</li><li>Cache Deception Armor: https://developers.cloudflare.com/cache/cache-security/cache-deception-armor/</li><li>URL normalization: https://developers.cloudflare.com/rules/normalization/</li><li>URL normalization settings: https://developers.cloudflare.com/rules/normalization/settings/</li><li>Rules simulator: https://developers.cloudflare.com/rules/simulator/</li><li>RFC 9111, HTTP caching: https://www.rfc-editor.org/rfc/rfc9111.html</li><li>OWASP, Cache Poisoning: https://owasp.org/www-community/attacks/Cache_Poisoning</li><li>PortSwigger, Web Cache Deception: https://portswigger.net/web-security/web-cache-deception</li><li>Omer Gil, Web Cache Deception Attack (2017): https://omergil.blogspot.com/2017/02/web-cache-deception-attack.html</li></ul>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Design Cache Rules Without Leaking Personalized Content</h5><p class="text-muted small mb-2">Make cache keys and bypass policy match application behavior</p><a href="cache-rules-keys-and-personalized-content.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">Release Fresh Content and Diagnose CDN Surprises</h5><p class="text-muted small mb-2">Use explicit freshness policy and narrow invalidation</p><a href="cache-purging-freshness-and-cdn-debugging.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-json.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/toolbar/prism-toolbar.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/copy-to-clipboard/prism-copy-to-clipboard.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

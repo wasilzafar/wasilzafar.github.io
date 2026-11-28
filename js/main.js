@@ -1177,7 +1177,17 @@ function initMermaidDiagrams() {
         },
         flowchart: { curve: 'basis', padding: 15 }
     });
-    mermaid.run();
+
+    // Mermaid measures label widths while rendering. If the DM Sans webfont
+    // has not loaded yet, it measures with a fallback font and boxes end up
+    // too small, so labels overflow (most visible in sequence diagrams).
+    // Wait for fonts to settle before running the renderer.
+    const render = () => mermaid.run();
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+        document.fonts.ready.then(render).catch(render);
+    } else {
+        render();
+    }
 }
 
 // Initialize blog features when DOM is ready

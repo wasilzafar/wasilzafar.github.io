@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Choose a database lifecycle and prove what Terraform replacement, backup restore and schema migration can each do." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, AWS, hashicorp/aws, AWS Data Services" />
+    <meta property="og:title" content="AWS Data Services: RDS, Aurora, DynamoDB and Recovery Boundaries" />
+    <meta property="og:description" content="Choose a database lifecycle and prove what Terraform replacement, backup restore and schema migration can each do" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/aws-rds-dynamodb-data-recovery.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/aws-rds-dynamodb-data-recovery-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/aws-rds-dynamodb-data-recovery-tw.jpg" />
+
+    <title>AWS Data Services: RDS, Aurora, DynamoDB and Recovery Boundaries - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/aws-rds-dynamodb-data-recovery.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">AWS Data Services: RDS, Aurora, DynamoDB and Recovery Boundaries</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>22 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Choose a database lifecycle and prove what Terraform replacement, backup restore and schema migration can each do</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#choose-relational-or-key-value-persistence-by-access-pattern" onclick="closeNav()">Choose Relational or Key-Value Persistence by Access Pattern</a></li><li><a href="#connect-subnet-groups-security-and-parameter-configuration" onclick="closeNav()">Connect Subnet Groups, Security and Parameter Configuration</a></li><li><a href="#handle-credentials-without-assuming-sensitive-means-absent" onclick="closeNav()">Handle Credentials Without Assuming Sensitive Means Absent</a></li><li><a href="#version-schema-migrations-outside-resource-creation" onclick="closeNav()">Version Schema Migrations Outside Resource Creation</a></li><li><a href="#test-restore-and-document-irreversible-changes" onclick="closeNav()">Test Restore and Document Irreversible Changes</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="choose-relational-or-key-value-persistence-by-access-pattern">Choose Relational or Key-Value Persistence by Access Pattern</h2>
+<p><strong>Start from the query, not from the engine name.</strong> Write down the five access patterns that carry the product, with their predicates and sort order. If they join several entities, enforce constraints, or change shape under reporting, the data wants a relational engine. If every request names its key and returns one item or one page, a key-value table removes work the relational engine would do for nothing.</p>
+<p><strong>RDS and Aurora share a protocol, not an ownership model.</strong> An RDS instance is a database server you size: engine, class, storage and backup window are all arguments you choose. An Aurora cluster is a storage volume that grows on its own, with one writer and optional readers attached; the writer and reader endpoints are the contract the application sees. Both still leave you owning the schema, the migration order and the restore drill.</p>
+<p><strong>DynamoDB removes the server and moves the design into the key.</strong> There is no subnet group, no security group and no maintenance window; capacity is a table setting and the partition key decides how load spreads. That trade is real: an access pattern you did not design for becomes a scan, and a scan is a bill and a latency problem rather than a missing index.</p>
+<p><strong>Availability is a property of the service, not a flag you can reason about later.</strong> A single-AZ RDS instance lives in one zone; Multi-AZ adds a synchronous standby and a DNS change on failover. Aurora keeps six copies of its storage across three zones and promotes a reader, while DynamoDB replicates each table across zones in the region without a failover step. The recovery plan differs because the unit that fails differs.</p>
+<p>The flow below follows the first three questions a team should answer, including the branch where the answer is "redesign the key".</p>
+<div class="mermaid-container"><div class="mermaid-label">Choose Relational or Key-Value Persistence by Access Pattern</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    A["List the five queries<br/>that carry the product"] --> B{"Joins, constraints<br/>or ad-hoc SQL?"}
+    B -->|"yes"| C{"Traffic steady enough<br/>to size an instance?"}
+    B -->|"no"| D{"Every request names<br/>its partition key?"}
+    C -->|"yes"| E["RDS instance<br/>engine, class and storage"]
+    C -->|"no"| F["Aurora cluster<br/>storage grows with compute"]
+    D -->|"yes"| G["DynamoDB table<br/>key design is the schema"]
+    D -->|"no"| H["Stop: a scan is not<br/>an access pattern"]
+    E --> I["Write the restore drill<br/>before the first apply"]
+    F --> I
+    G --> I
+    H --> J["Reshape the key or<br/>keep a relational store"]
+    J --> A
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class A,B,C,D primary;
+    class E,F,G secondary;
+    class I ok;
+    class H danger;
+    class J warn;
+</pre></div>
+<p><strong>Terraform owns the container in every case.</strong> That is the boundary the rest of this article tests: the plan can create, resize, protect and replace a database, and it never reads the rows inside it.</p>
+<div class="text-center my-4"><svg viewBox="0 0 900 490" width="100%" role="img" aria-labelledby="aw05-fig1-title aw05-fig1-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="aw05-fig1-title">Three layers of an AWS data service: configuration, service controls and data</title>
+  <desc id="aw05-fig1-desc">Terraform declares an RDS instance, an Aurora cluster or a DynamoDB table. AWS owns backup retention, deletion protection and parameter settings. Rows, Aurora storage and DynamoDB items sit below every plan and are not recreated by an apply.</desc>
+  <rect x="0" y="0" width="900" height="490" rx="10" fill="#f8f9fa"/>
+  <text x="24" y="32" font-size="15" font-weight="700" fill="#132440">Terraform owns the container; the service owns the data</text>
+  <text x="24" y="52" font-size="12" fill="#5a6e82">Each layer has a different recovery route, and only the top layer is rebuilt by an apply.</text>
+
+  <rect x="24" y="78" width="852" height="112" rx="8" fill="#eef3f7" stroke="#5a6e82" stroke-dasharray="6 4"/>
+  <rect x="24" y="78" width="7" height="112" fill="#132440"/>
+  <text x="44" y="100" font-size="12.5" font-weight="700" fill="#132440">Configuration — declared in Terraform state</text>
+
+  <rect x="44" y="110" width="256" height="68" rx="6" fill="#132440"/>
+  <text x="58" y="134" font-size="13" font-weight="600" fill="#ffffff">RDS instance</text>
+  <text x="58" y="153" font-size="11.5" fill="#d7e2ec">engine, class and storage</text>
+  <text x="58" y="169" font-size="11.5" fill="#d7e2ec">identifier is a creation choice</text>
+
+  <rect x="318" y="110" width="256" height="68" rx="6" fill="#16476A"/>
+  <text x="332" y="134" font-size="13" font-weight="600" fill="#ffffff">Aurora cluster</text>
+  <text x="332" y="153" font-size="11.5" fill="#d7e2ec">writer and reader endpoints</text>
+  <text x="332" y="169" font-size="11.5" fill="#d7e2ec">instances attach to one volume</text>
+
+  <rect x="592" y="110" width="260" height="68" rx="6" fill="#16476A"/>
+  <text x="606" y="134" font-size="13" font-weight="600" fill="#ffffff">DynamoDB table</text>
+  <text x="606" y="153" font-size="11.5" fill="#d7e2ec">partition key and indexes</text>
+  <text x="606" y="169" font-size="11.5" fill="#d7e2ec">capacity mode</text>
+
+  <path d="M450 194 L456 202 L450 210 L444 202 Z" fill="#5a6e82"/>
+  <path d="M450 322 L456 330 L450 338 L444 330 Z" fill="#5a6e82"/>
+
+  <rect x="24" y="206" width="852" height="112" rx="8" fill="#fdf6ec" stroke="#c4873b" stroke-dasharray="6 4"/>
+  <rect x="24" y="206" width="7" height="112" fill="#c4873b"/>
+  <text x="44" y="228" font-size="12.5" font-weight="700" fill="#132440">Service boundary — controls AWS enforces</text>
+
+  <rect x="44" y="238" width="256" height="68" rx="6" fill="#c4873b"/>
+  <text x="58" y="262" font-size="13" font-weight="600" fill="#132440">Backup retention</text>
+  <text x="58" y="281" font-size="11.5" fill="#132440">one to thirty-five days</text>
+  <text x="58" y="297" font-size="11.5" fill="#132440">zero disables PITR</text>
+
+  <rect x="318" y="238" width="256" height="68" rx="6" fill="#c4873b"/>
+  <text x="332" y="262" font-size="13" font-weight="600" fill="#132440">Deletion protection</text>
+  <text x="332" y="281" font-size="11.5" fill="#132440">blocks destroy, not drift</text>
+  <text x="332" y="297" font-size="11.5" fill="#132440">turn it off deliberately</text>
+
+  <rect x="592" y="238" width="260" height="68" rx="6" fill="#3B9797"/>
+  <text x="606" y="262" font-size="13" font-weight="600" fill="#ffffff">Parameter group</text>
+  <text x="606" y="281" font-size="11.5" fill="#eafafa">family matches the engine</text>
+  <text x="606" y="297" font-size="11.5" fill="#eafafa">static values need a reboot</text>
+
+  <rect x="24" y="334" width="852" height="112" rx="8" fill="#eef7f7" stroke="#3B9797" stroke-dasharray="6 4"/>
+  <rect x="24" y="334" width="7" height="112" fill="#3B9797"/>
+  <text x="44" y="356" font-size="12.5" font-weight="700" fill="#132440">Data plane — outside every plan</text>
+
+  <rect x="44" y="366" width="256" height="68" rx="6" fill="#3B9797"/>
+  <text x="58" y="390" font-size="13" font-weight="600" fill="#ffffff">Rows and write-ahead log</text>
+  <text x="58" y="409" font-size="11.5" fill="#eafafa">the only copy of the data</text>
+  <text x="58" y="425" font-size="11.5" fill="#eafafa">a plan never reads it</text>
+
+  <rect x="318" y="366" width="256" height="68" rx="6" fill="#3B9797"/>
+  <text x="332" y="390" font-size="13" font-weight="600" fill="#ffffff">Aurora storage volume</text>
+  <text x="332" y="409" font-size="11.5" fill="#eafafa">shared by every instance</text>
+  <text x="332" y="425" font-size="11.5" fill="#eafafa">survives an instance replace</text>
+
+  <rect x="592" y="366" width="260" height="68" rx="6" fill="#3B9797"/>
+  <text x="606" y="390" font-size="13" font-weight="600" fill="#ffffff">Items and indexes</text>
+  <text x="606" y="409" font-size="11.5" fill="#eafafa">item shape is application code</text>
+  <text x="606" y="425" font-size="11.5" fill="#eafafa">Terraform sees the key only</text>
+
+  <text x="24" y="474" font-size="12" fill="#132440">Destroy crosses every layer: the container is removed, protection stops, and the data goes with it.</text>
+</svg></div>
+<p><strong>Read the figure from the top down.</strong> The plan is the smallest layer and the only one that is reproducible from Git. The middle layer is policy you can review but not own. The bottom layer is the one that needs a restore you have actually performed.</p>
+<p><strong>The decision is reversible only at the start.</strong> Once rows or items exist, changing the engine or the key is a migration project, not a configuration edit. The comparison below is therefore about which change you are willing to perform under pressure.</p>
+<div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Decision</th><th>RDS instance</th><th>Aurora cluster</th><th>DynamoDB table</th></tr></thead><tbody><tr><td>Unit that scales</td><td>instance class and storage</td><td>cluster storage plus reader count</td><td>partition throughput</td></tr><tr><td>Network placement</td><td>subnet group and security group</td><td>subnet group and security group</td><td>VPC endpoint and IAM</td></tr><tr><td>Backup control</td><td>retention, snapshots, PITR</td><td>retention, snapshots, PITR, backtrack</td><td>PITR and on-demand backup</td></tr><tr><td>Change that destroys data</td><td>engine or identifier replacement</td><td>cluster identifier or engine replacement</td><td>partition key replacement or delete</td></tr><tr><td>Who owns the schema</td><td>migration runner</td><td>migration runner</td><td>application code and key design</td></tr></tbody></table></div>
+<h2 id="connect-subnet-groups-security-and-parameter-configuration">Connect Subnet Groups, Security and Parameter Configuration</h2>
+<p><strong>Placement is a chain: VPC, subnet group, security group, endpoint.</strong> The networking article built private subnets and a gateway endpoint; this section connects them to a database and checks each link in the order a packet takes it. A missing link fails at connect time, not at plan time, which is why the check belongs in the module rather than in a runbook.</p>
+<p><strong>A subnet group is a name for a set of private subnets.</strong> It is the object an instance or cluster points at, and it should span at least two Availability Zones so a failover or a replacement has somewhere to land. Renaming the group replaces it, while adding a subnet updates it in place; keep the name stable and let the subnet list change.</p>
+<p><strong>The database port is opened to a group, not to a CIDR.</strong> Put the application in one security group, reference that group as the source of the database rule, and keep the database private. Set <code>publicly_accessible</code> to false explicitly so a later module cannot flip it silently, and remove the default egress rule that allows everything outward if the engine does not need it.</p>
+<p><strong>DynamoDB has no subnet group and no security group.</strong> Reach it through a gateway endpoint in the private route tables, and treat the endpoint policy plus IAM as the security boundary. In a subnet without a NAT gateway, the endpoint is not an optimization; it is the only path.</p>
+<p>The diagram separates the two paths and keeps the failure branches visible, because a timeout and a policy denial are diagnosed differently.</p>
+<div class="mermaid-container"><div class="mermaid-label">Connect Subnet Groups, Security and Parameter Configuration</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    APP["Application in a private subnet"] --> Q{"Which store?"}
+    Q -->|"relational"| SG{"DB security group allows<br/>the application group?"}
+    SG -->|"yes"| DB["RDS or Aurora endpoint<br/>on the engine port"]
+    SG -->|"no"| TMO["Timeout, not a reset:<br/>the packet was dropped"]
+    Q -->|"key-value"| EP{"Gateway endpoint in<br/>the private route table?"}
+    EP -->|"yes"| POL{"Endpoint policy and<br/>IAM both allow the call?"}
+    EP -->|"no"| NAT["Call leaves for the<br/>internet or fails"]
+    POL -->|"yes"| TBL["DynamoDB table"]
+    POL -->|"no"| DENY["AccessDeniedException"]
+    PG["Parameter group family<br/>matches the engine major?"] -->|"no"| ERR["Apply fails on<br/>an invalid family"]
+    PG -->|"yes"| STATIC{"Static parameter<br/>changed?"}
+    STATIC -->|"yes"| REB["Pending reboot<br/>until the window"]
+    STATIC -->|"no"| LIVE["Applied immediately"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class Q,SG,EP,POL,PG,STATIC primary;
+    class APP,DB,TBL secondary;
+    class TMO,NAT,DENY,ERR danger;
+    class REB warn;
+    class LIVE ok;
+</pre></div>
+<p><strong>A parameter group is versioned by family, not by name.</strong> The family must match the engine major, and changing the family replaces the group; a rename does the same. The database keeps running with the old group until its argument points at the new one, so the replacement is harmless only if the new group already carries every setting.</p>
+<p><strong>The apply method is part of the value change.</strong> The provider defaults every parameter to immediate while AWS defaults some to pending-reboot, and AWS rejects a change that alters only the method. Change the value in the same edit, or set the method to match the service default so the next plan is empty.</p>
+<p><strong>Engine versions are two contracts on Aurora and one on RDS.</strong> A cluster and its instances must agree on the engine version, and a major upgrade needs the explicit allow flag on the instance. Pin the full version when reproducibility matters; a prefix such as 8.0 lets a minor upgrade move underneath you while the configuration still looks settled.</p>
+<p><strong>Read the plan for the replacement marker, not the diff count.</strong> A parameter group replacement costs nothing; an instance replacement costs the data unless a snapshot or point-in-time restore is already part of the change. Treat every argument marked as forcing a new resource as a data decision, not a formatting decision.</p>
+<h2 id="handle-credentials-without-assuming-sensitive-means-absent">Handle Credentials Without Assuming Sensitive Means Absent</h2>
+<p><strong>Sensitive is a display flag, not a storage boundary.</strong> The provider documentation says the master password is stored in raw state as plain text, and a saved plan carries it too. Marking an argument sensitive redacts the terminal, not the file, so encrypt the backend and treat every plan artifact as a secret.</p>
+<p><strong>Absent from the plan is a different guarantee, and Terraform has a name for it.</strong> A write-only argument is accepted during apply and never persisted in the plan or state. RDS exposes the master password that way as <code>password_wo</code>, paired with <code>password_wo_version</code>; the version is what you change to rotate, and it is the only part of the pair that remains in state.</p>
+<p><strong>A managed secret is the default when rotation matters.</strong> Setting <code>manage_master_user_password</code> hands the password to Secrets Manager and removes it from your configuration; it cannot be combined with a literal or write-only password. Rotation is then a service setting, every seven days by default, and the application reads the current value rather than a copy.</p>
+<p><strong>The secret block is computed, and its ARN is not the secret.</strong> Reference <code>master_user_secret[0].secret_arn</code> so the value resolves after the database is available, and check <code>secret_status</code> before wiring the application. The ARN is safe to pass between modules; the value behind it is not, so grant read access to the workload role and to nobody else.</p>
+<p><strong>The application should not need the master password at all.</strong> Enable IAM database authentication on the instance and let the workload request a short-lived token; the master secret stays for administration and migrations. DynamoDB has no password to manage, so the same discipline becomes an IAM role and a scoped policy rather than a secret.</p>
+<p><strong>Write-only and ephemeral solve different halves of the problem.</strong> An ephemeral value is generated for one run and never stored; a write-only argument is not stored either, but the version integer is, and only a version change triggers an update. Regenerating the ephemeral value on every run while leaving the version alone is a no-op, which is safe but easy to mistake for rotation.</p>
+<p><strong>Choose the path by who rotates the password, not by which syntax looks safest.</strong> A managed secret suits a platform team that wants rotation without a release; write-only suits a pipeline that already owns generation; a literal password is only defensible in a disposable lab with a disposable state file.</p>
+<h2 id="version-schema-migrations-outside-resource-creation">Version Schema Migrations Outside Resource Creation</h2>
+<p><strong>Terraform creates the database; it has never created the schema.</strong> The instance resource takes an initial database name, and for some engines a character set, but not tables, columns or indexes. Aurora is the same container with a shared storage volume, and DynamoDB is the exception that proves the rule: its key attributes are resource arguments, while every non-key attribute is application shape that Terraform cannot see.</p>
+<p><strong>The migration runner owns the schema, and it keeps its own ledger.</strong> A numbered file per change, a ledger table inside the database, and one pipeline allowed to apply them is the whole contract. Flyway, Liquibase and Alembic differ in syntax; they agree that the database, not the Terraform state, is the authority on which change ran.</p>
+<p><strong>A provisioner is not a migration system.</strong> Running SQL from a local-exec hook hides an imperative step inside a declarative apply: there is no ledger, the step re-runs when the resource is replaced, and a failure leaves the graph and the schema half-changed at the same time. Keep the migration in a job whose output is the database's own ledger.</p>
+<p><strong>Order the release infrastructure, then schema, then code.</strong> Terraform can order the database before the application, but it cannot place your SQL between them because the migration is not an object in its graph. A pipeline that applies the migration after the new code ships a query for a column that does not exist yet.</p>
+<p><strong>Expand, migrate, contract, and never rename in one release.</strong> Add a nullable column, deploy code that writes both shapes, backfill in batches, switch reads, then drop the old column in a later release. A rename is two releases for the same reason: old code keeps running while the new version rolls out.</p>
+<p><strong>Aurora migrations target the writer endpoint.</strong> The reader endpoint can lag, and DDL sent there is rejected because readers are read-only. Pin the migration job to the writer and let the application use the reader for reads.</p>
+<p><strong>DynamoDB schema changes are key and index changes.</strong> Replacing the partition key creates a new table, while adding a global secondary index updates in place and backfills in the background. Only one global secondary index can be created or deleted at a time, so a release that adds two indexes needs two waits, not one.</p>
+<p>The figure shows the three-release sequence and the exact point where a code rollback stops being a safe undo.</p>
+<div class="text-center my-4"><svg viewBox="0 0 900 430" width="100%" role="img" aria-labelledby="aw05-fig2-title aw05-fig2-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="aw05-fig2-title">Expand and contract across three releases, with the rollback window closing at the read switch</title>
+  <desc id="aw05-fig2-desc">Release N adds a nullable column and writes both shapes. Release N plus one backfills and switches reads. Release N plus two drops the old column. A rollback is safe in release N, unsafe after the read switch, and requires a data restore after the drop.</desc>
+  <defs>
+    <marker id="aw05-b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#132440"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="900" height="430" rx="10" fill="#f8f9fa"/>
+  <text x="24" y="32" font-size="15" font-weight="700" fill="#132440">A schema change is a sequence, not an apply</text>
+  <text x="24" y="52" font-size="12" fill="#5a6e82">Each release is backward compatible with the one before it. The rollback window closes when reads switch.</text>
+
+  <rect x="24" y="76" width="264" height="32" rx="5" fill="#132440"/>
+  <text x="156" y="97" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Release N — expand</text>
+
+  <rect x="318" y="76" width="264" height="32" rx="5" fill="#16476A"/>
+  <text x="450" y="97" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Release N+1 — migrate</text>
+
+  <rect x="612" y="76" width="264" height="32" rx="5" fill="#3B9797"/>
+  <text x="744" y="97" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Release N+2 — contract</text>
+
+  <rect x="24" y="120" width="264" height="90" rx="6" fill="#132440"/>
+  <text x="38" y="144" font-size="13" font-weight="600" fill="#ffffff">Add a nullable column</text>
+  <text x="38" y="164" font-size="11.5" fill="#d7e2ec">the old code still writes</text>
+  <text x="38" y="181" font-size="11.5" fill="#d7e2ec">no read depends on it yet</text>
+  <text x="38" y="198" font-size="11.5" fill="#d7e2ec">the ledger gains one row</text>
+
+  <rect x="318" y="120" width="264" height="90" rx="6" fill="#c4873b"/>
+  <text x="332" y="144" font-size="13" font-weight="600" fill="#132440">Backfill, then switch reads</text>
+  <text x="332" y="164" font-size="11.5" fill="#132440">batches keep the load bounded</text>
+  <text x="332" y="181" font-size="11.5" fill="#132440">both shapes still accepted</text>
+  <text x="332" y="198" font-size="11.5" fill="#132440">the new column is authoritative</text>
+
+  <rect x="612" y="120" width="264" height="90" rx="6" fill="#3B9797"/>
+  <text x="626" y="144" font-size="13" font-weight="600" fill="#ffffff">Drop the old column</text>
+  <text x="626" y="164" font-size="11.5" fill="#eafafa">constraints added last</text>
+  <text x="626" y="181" font-size="11.5" fill="#eafafa">the old shape is gone</text>
+  <text x="626" y="198" font-size="11.5" fill="#eafafa">a restore is the only undo</text>
+
+  <rect x="24" y="224" width="264" height="90" rx="6" fill="#16476A"/>
+  <text x="38" y="248" font-size="13" font-weight="600" fill="#ffffff">Write both shapes</text>
+  <text x="38" y="268" font-size="11.5" fill="#d7e2ec">reads still use the old column</text>
+  <text x="38" y="285" font-size="11.5" fill="#d7e2ec">one release of overlap</text>
+  <text x="38" y="302" font-size="11.5" fill="#d7e2ec">old code is still correct</text>
+
+  <rect x="318" y="224" width="264" height="90" rx="6" fill="#16476A"/>
+  <text x="332" y="248" font-size="13" font-weight="600" fill="#ffffff">Read new, write both</text>
+  <text x="332" y="268" font-size="11.5" fill="#d7e2ec">the overlap absorbs a rollback</text>
+  <text x="332" y="285" font-size="11.5" fill="#d7e2ec">deploy order matters</text>
+  <text x="332" y="302" font-size="11.5" fill="#d7e2ec">verify counts before release</text>
+
+  <rect x="612" y="224" width="264" height="90" rx="6" fill="#16476A"/>
+  <text x="626" y="248" font-size="13" font-weight="600" fill="#ffffff">Read and write new</text>
+  <text x="626" y="268" font-size="11.5" fill="#d7e2ec">the old shape is dead code</text>
+  <text x="626" y="285" font-size="11.5" fill="#d7e2ec">drop it in a later change</text>
+  <text x="626" y="302" font-size="11.5" fill="#d7e2ec">not in the same window</text>
+
+  <rect x="24" y="328" width="264" height="58" rx="6" fill="#3B9797"/>
+  <text x="38" y="352" font-size="12.5" font-weight="600" fill="#ffffff">Rollback is safe</text>
+  <text x="38" y="371" font-size="11.5" fill="#eafafa">old code ignores the new column</text>
+
+  <rect x="318" y="328" width="264" height="58" rx="6" fill="#BF092F"/>
+  <text x="332" y="352" font-size="12.5" font-weight="600" fill="#ffffff">Rollback is unsafe</text>
+  <text x="332" y="371" font-size="11.5" fill="#ffe3e9">old code reads a stale column</text>
+
+  <rect x="612" y="328" width="264" height="58" rx="6" fill="#BF092F"/>
+  <text x="626" y="352" font-size="12.5" font-weight="600" fill="#ffffff">No code undo</text>
+  <text x="626" y="371" font-size="11.5" fill="#ffe3e9">restore the data, then the code</text>
+
+  <line x1="288" y1="165" x2="310" y2="165" stroke="#132440" stroke-width="2" marker-end="url(#aw05-b1)"/>
+  <line x1="582" y1="165" x2="604" y2="165" stroke="#132440" stroke-width="2" marker-end="url(#aw05-b1)"/>
+  <line x1="288" y1="269" x2="310" y2="269" stroke="#132440" stroke-width="2" marker-end="url(#aw05-b1)"/>
+  <line x1="582" y1="269" x2="604" y2="269" stroke="#132440" stroke-width="2" marker-end="url(#aw05-b1)"/>
+
+  <text x="24" y="414" font-size="12" fill="#132440">A rename is two releases: add the new name, dual-write, switch reads, then remove the old name.</text>
+</svg></div>
+<p><strong>The rollback window is the middle release.</strong> Before the read switch, rolling code back is free. After it, the old code reads a column that is no longer authoritative, so the fix is forward or a restore. Document that boundary in the release record, because it is the fact an incident responder needs first.</p>
+<h2 id="test-restore-and-document-irreversible-changes">Test Restore and Document Irreversible Changes</h2>
+<p><strong>A backup is a copy; a restore is a procedure.</strong> Retention tells you what the service kept, not whether your team can turn it into a running database. The only evidence that matters is a restore performed against a scratch target, timed, queried and written down.</p>
+<p><strong>RDS retention is bounded by two numbers and one flag.</strong> Automated backups cover one to thirty-five days through <code>backup_retention_period</code>, and zero disables point-in-time recovery as well. Deletion removes those backups immediately unless <code>delete_automated_backups</code> is turned off, so a delete is a data-loss event unless a final snapshot or an export already exists.</p>
+<p><strong>Deletion protection changes the failure mode of destroy, which is the point.</strong> With protection on, a destroy fails before anything is removed, and the operator has to disable it deliberately. The final snapshot path has its own trap: the instance resource requires an identifier whenever <code>skip_final_snapshot</code> is false, which is the default, and reusing that identifier makes the second destroy fail on the existing snapshot.</p>
+<p><strong>Restores create new resources, so cutover is part of recovery.</strong> A <code>snapshot_identifier</code> or a <code>restore_to_point_in_time</code> block produces a new instance with a new endpoint; it does not rewind the old one. On Aurora the provider documentation warns that a point-in-time restored cluster starts with the default security group, so reattach the application group and the parameter group before the application is pointed at it.</p>
+<p><strong>DynamoDB recovery has a bounded window and a new table name.</strong> Point-in-time recovery keeps thirty-five days by default, and a restore creates another table from the chosen timestamp rather than rewinding the original. The application keeps reading the old name until you switch it, so the cutover is a configuration change with its own review.</p>
+<p><strong>Some changes have no undo at all.</strong> Turning encryption on for an existing unencrypted database is a restore and cutover, not a toggle; an engine change is a new database; a DynamoDB partition key change is a new table; and scheduling a KMS key for deletion makes every snapshot encrypted with it unrestorable. A dropped column is equally final once the last backup that contained it expires.</p>
+<p>The lab below turns those claims into a trace you can run in a disposable account, including the deletion step most drills skip.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Test Restore and Document Irreversible Changes</h4><p><strong>Execution status: design-only.</strong> This trace was written against Terraform 1.17.1 and <code>hashicorp/aws</code> 6.72.0 on 6 November 2026. It was not run against a live account, so every expected result below is documented behavior rather than a measurement.</p>
+<p><strong>Prerequisites.</strong> A disposable AWS account, a VPC with two private subnets in different zones, a DynamoDB gateway endpoint, an SSO profile allowed to create RDS, DynamoDB and Secrets Manager resources, and a state bucket you can destroy. Use the smallest instance class the engine offers, and never point the restore step at a database you intend to keep.</p>
+<p><strong>The change under test.</strong> One nullable column on an orders table, plus point-in-time recovery enabled on a DynamoDB table. The drill restores both to a timestamp before a known write, then deletes the copies and records what disappeared.</p>
+<ol><li><strong>Baseline the pair.</strong> Apply the root, confirm a second plan is empty, and record the instance identifier, the retention days and the recovery status in one line of the release record.</li><li><strong>Turn on recovery before writing.</strong> Enable point-in-time recovery on the table and wait for the status to read enabled; the provider notes it can take ten minutes on a new table.</li><li><strong>Write one known fact.</strong> Insert an order with a fixed key, and record the UTC time to the minute immediately before the write. That timestamp is the restore target, not the time on your laptop.</li><li><strong>Restore RDS to a scratch name.</strong> Wait until the recorded time sits inside the restorable window, then run a point-in-time restore and expect a new endpoint with the row absent. Confirm the original instance is still serving.</li><li><strong>Restore the table.</strong> Restore to a new table name at the same timestamp, then query the fixed key directly. Do not trust the item count, which is a periodic estimate.</li><li><strong>Break the copy.</strong> Delete the scratch instance with the final snapshot skipped and automated backup deletion left at its default, then confirm the instance and its own automated backups are gone. This is the irreversible step, performed only on the disposable copy.</li><li><strong>Time the recovery.</strong> Measure from the restore request to the first successful query, and write the duration into the record beside the timestamp.</li><li><strong>Clean up and compare.</strong> Destroy the scratch root, confirm the restored table and instance are gone, and keep the record rather than the credentials.</li></ol>
+<div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Observation</th><th>Passing result</th><th>Failing result means</th></tr></thead><tbody><tr><td>Restore target exists</td><td>new endpoint or table name, original untouched</td><td>the block was treated as an in-place edit</td></tr><tr><td>Known row after restore</td><td>absent at the chosen time</td><td>the timestamp was after the write</td></tr><tr><td>Table item count</td><td>treated as an estimate, key queried directly</td><td>the drill trusted a stale number</td></tr><tr><td>Delete with skip and defaults</td><td>instance and its automated backups gone</td><td><code>delete_automated_backups</code> was overridden</td></tr><tr><td>Application cutover</td><td>connection string changed in one reviewed place</td><td>the old name is still hard-coded</td></tr></tbody></table></div>
+<p><strong>Cost dimensions.</strong> The instance runs for the hours the drill takes, storage bills per GB-month, and backup storage bills beyond the free allowance. DynamoDB bills per request and for the recovered copy; delete both copies the same day.</p>
+<p><strong>Sources.</strong> The RDS point-in-time restore behavior follows the <a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html">RDS User Guide</a>, the DynamoDB window follows the <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/PointInTimeRecovery.html">DynamoDB Developer Guide</a>, and the argument behavior follows the <a href="https://registry.terraform.io/providers/hashicorp/aws/6.72.0/docs/resources/db_instance">6.72.0 provider documentation</a>.</p></div>
+<div class="series-next"><h4><i class="fas fa-arrow-right me-2"></i>Next in the Series</h4><p>In <a href="aws-lambda-events-artifact-iam.html"><strong>Serverless AWS: Lambda Artifacts, API Gateway and Event Permissions</strong></a>, we'll explore Promote immutable application code and wire API and event sources with precise execution identities.</p></div>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">AWS Networking: VPCs, Routes, Security Groups and Private Endpoints</h5><p class="text-muted small mb-2">Model private connectivity and egress with explicit subnet, route and security-rule ownership</p><a href="aws-vpc-routing-endpoints.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">S3 as Infrastructure: Bucket Ownership, Policies, Encryption and Data Lifecycle</h5><p class="text-muted small mb-2">Provision secure storage settings while keeping object data and destructive retention decisions separately owned</p><a href="aws-s3-kms-storage-policy.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+<!-- Series Previous/Next Navigation --><div class="series-nav"><a href="aws-s3-kms-storage-policy.html" class="series-nav-item prev"><span class="nav-label"><i class="fas fa-arrow-left me-1"></i>Previous</span><span class="nav-title">S3 as Infrastructure: Bucket Ownership, Policies, Encryption and Data Lifecycle</span></a><a href="aws-lambda-events-artifact-iam.html" class="series-nav-item next"><span class="nav-label">Next <i class="fas fa-arrow-right ms-1"></i></span><span class="nav-title">Serverless AWS: Lambda Artifacts, API Gateway and Event Permissions</span></a></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

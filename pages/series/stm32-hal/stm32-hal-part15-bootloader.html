@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/stm32-hal/stm32-hal-part15-bootloader-tw.jpg" />
     <meta property="article:published_time" content="2026-03-31" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-11-19" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -202,7 +202,7 @@
                 <h1 class="display-4 fw-bold mb-3">STM32 Part 15: Bootloader Development</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>March 31, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated November 19, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>30 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article">
@@ -382,8 +382,8 @@
 
                     <p id="flash-layout"><strong>Linker script changes for the application:</strong> the application must be compiled to start at <code>APPLICATION_ADDRESS</code>, not <code>0x08000000</code>. Modify the <code>FLASH</code> region origin in the application's linker script. On startup, the application must also set the VTOR (Vector Table Offset Register) to point to its own vector table at <code>APPLICATION_ADDRESS</code>.</p>
 
-                    <table class="table table-bordered">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr>
                                 <th>Sector</th>
                                 <th>Address Range</th>
@@ -436,7 +436,7 @@
                                 <td>Total ~960 KB for application</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                     <div class="mermaid-container">
                         <span class="mermaid-label"><i class="fas fa-microchip me-1"></i>STM32 Bootloader Decision Flow</span>
@@ -457,6 +457,8 @@ flowchart TD
                         </pre>
                     </div>
 
+
+                    <p>For STM32H74x/H75x devices, <code>FLASH_TYPEPROGRAM_FLASHWORD</code> programs a 256-bit flash word, so each destination address must advance by 32 bytes and the source must provide a complete 32-byte programming unit. Other STM32H7 variants use the programming granularity defined by the exact device's reference manual and HAL. The illustrative loop below pads a final partial image chunk with the erased value; production code must also validate bounds, erase the correct bank, lock flash afterward, and verify the programmed image.</p>
 
                     <pre><code class="language-c">/* ---------------------------------------------------------------
  * Bootloader main() — check boot condition, jump or update.
@@ -597,7 +599,10 @@ HAL_StatusTypeDef flash_write_buffer(uint32_t address,
                                       const uint8_t *data,
                                       uint32_t length)
 {
-    if ((address & 0x03U) || ((uint32_t)data & 0x03U))
+    if (data == NULL ||
+        (address & 0x03U) ||
+        ((uint32_t)data & 0x03U) ||
+        (length & 0x03U))
         return HAL_ERROR;   /* alignment check */
 
     HAL_FLASH_Unlock();
@@ -749,8 +754,8 @@ void jump_to_application(void)
  * Each DATA frame: 128 bytes payload + 2-byte CRC16.
  * --------------------------------------------------------------- */
 #include "stm32f4xx_hal.h"
-#include <stdbool.h>
-#include <stdint.h>
+#include &lt;stdbool.h&gt;
+#include &lt;stdint.h&gt;
 
 #define FRAME_SIZE        128U
 #define CMD_SYNC          0x7FU
@@ -1032,8 +1037,8 @@ bool verify_application(void)
 
                     <p><strong>Version downgrade protection:</strong> the bootloader should refuse to program a firmware image with a lower version number than what is currently installed, unless a manufacturer override is explicitly authorised. Store the running version in a backup register or a dedicated flash region. This prevents accidental rollback and blocks certain downgrade attacks.</p>
 
-                    <table class="table table-bordered">
-                        <thead class="table-dark">
+                    <div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift">
+                        <thead>
                             <tr>
                                 <th>Strategy</th>
                                 <th>Devices</th>
@@ -1072,7 +1077,7 @@ bool verify_application(void)
                                 <td>High</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
 
                     <pre><code class="language-c">/* ---------------------------------------------------------------
  * Dual-bank update flow for STM32H7:
@@ -1110,13 +1115,22 @@ HAL_StatusTypeDef dual_bank_update(const uint8_t *new_fw, uint32_t fw_size)
     if (HAL_FLASHEx_Erase(&erase, &err) != HAL_OK)
     { HAL_FLASH_Lock(); return HAL_ERROR; }
 
-    /* 2. Program new firmware to inactive bank */
-    for (uint32_t i = 0; i < fw_size; i += 4)
+    /* 2. Program new firmware to inactive bank (STM32H74x/H75x: 32 bytes) */
+    #define FLASH_WORD_SIZE 32U
+    if (new_fw == NULL || (inactive_base % FLASH_WORD_SIZE) != 0U)
+    { HAL_FLASH_Lock(); return HAL_ERROR; }
+
+    for (uint32_t offset = 0; offset < fw_size; offset += FLASH_WORD_SIZE)
     {
-        uint32_t word;
-        memcpy(&word, &new_fw[i], 4);
+        uint32_t buffer[FLASH_WORD_SIZE / sizeof(uint32_t)];
+        memset(buffer, 0xFF, sizeof(buffer));
+
+        uint32_t remaining = fw_size - offset;
+        uint32_t chunk = remaining < FLASH_WORD_SIZE ? remaining : FLASH_WORD_SIZE;
+        memcpy(buffer, new_fw + offset, chunk);
+
         if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD,
-                              inactive_base + i, (uint32_t)new_fw + i) != HAL_OK)
+                              inactive_base + offset, (uint32_t)buffer) != HAL_OK)
         { HAL_FLASH_Lock(); return HAL_ERROR; }
     }
     HAL_FLASH_Lock();

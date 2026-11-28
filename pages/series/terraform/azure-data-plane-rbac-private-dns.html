@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Separate creation, authorization and network readiness through a controlled provider-specific rehearsal." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, Azure, hashicorp/azurerm, Azure Deep Dive" />
+    <meta property="og:title" content="Azure Deep Dive: Data-Plane RBAC, Private DNS and Delayed Access" />
+    <meta property="og:description" content="Separate creation, authorization and network readiness through a controlled provider-specific rehearsal" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/azure-data-plane-rbac-private-dns.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/azure-data-plane-rbac-private-dns-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/azure-data-plane-rbac-private-dns-tw.jpg" />
+
+    <title>Azure Deep Dive: Data-Plane RBAC, Private DNS and Delayed Access - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/azure-data-plane-rbac-private-dns.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">Azure Deep Dive: Data-Plane RBAC, Private DNS and Delayed Access</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>24 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Separate creation, authorization and network readiness through a controlled provider-specific rehearsal</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#a-successful-arm-create-can-precede-data-plane-access" onclick="closeNav()">A Successful ARM Create Can Precede Data-Plane Access</a></li><li><a href="#trace-the-real-runner-through-dns-and-private-endpoints" onclick="closeNav()">Trace the Real Runner Through DNS and Private Endpoints</a></li><li><a href="#distinguish-role-assignment-from-effective-access" onclick="closeNav()">Distinguish Role Assignment from Effective Access</a></li><li><a href="#handle-storage-and-key-vault-errors-as-evidence" onclick="closeNav()">Handle Storage and Key Vault Errors as Evidence</a></li><li><a href="#prove-readiness-and-a-safe-failure-recovery" onclick="closeNav()">Prove Readiness and a Safe Failure Recovery</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="a-successful-arm-create-can-precede-data-plane-access">A Successful ARM Create Can Precede Data-Plane Access</h2>
+<p><strong>An apply is a management-plane transaction.</strong> Azure Resource Manager validates the resource provider, the schema and the caller's management role, writes the resource and returns success. Nothing in that transaction asks the data plane whether a secret read would return a value.</p>
+<p><strong>Three readiness clocks start together and finish apart.</strong> The resource exists when ARM commits it, the grant is effective when the data plane next evaluates a token, and the name resolves when the linked zone answers the runner's resolver. An apply that returns in ninety seconds can leave two of the three unfinished.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-stopwatch me-2"></i>Three clocks, one apply</h4>
+<p>The resource exists when ARM commits, the grant is effective when the data plane next evaluates a token, and the name resolves when the linked zone answers. A successful apply fixes none of the last two, so test them separately.</p>
+</div>
+<p><strong>The provider is the first data-plane client, not the last.</strong> With <code>storage_use_azuread</code> set, container and blob resources read through the blob endpoint, and every Key Vault secret or certificate resource is a data-plane call by definition. A refresh can therefore fail on permissions before Terraform proposes a change.</p>
+<p><strong>A plan that only reads still needs the data plane.</strong> Refresh re-reads every object already in state, so a no-change plan run as the pipeline identity is a genuine authorization test. When it passes, that identity can read; when it fails, the defect arrived before the apply did.</p>
+<p><strong>The two planes close independently.</strong> Disabling public network access on a vault stops data-plane requests while ARM keeps creating resources and writing role assignments. Storage behaves the same way: the account stays manageable while blob, queue and table traffic is refused.</p>
+<p><strong>This release renamed the vault switch rather than deprecating it.</strong> In Terraform 1.17.1 with hashicorp/azurerm 5.13.0, Key Vault takes <code>rbac_authorization_enabled</code>, which is required, and the older <code>enable_rbac_authorization</code> was removed in 5.0. A configuration copied from a 4.x example fails validation instead of quietly meaning something else.</p>
+<p><strong>The public switch is spelled differently per resource.</strong> The storage account uses <code>public_network_access</code> with three accepted values, while the vault keeps a boolean <code>public_network_access_enabled</code>. That asymmetry is worth learning once: a wrong argument name is the cheapest failure you will ever get.</p>
+<p><strong>Dependency order is not propagation order.</strong> Terraform serialises creation; it cannot encode "wait until the data plane agrees". A <code>depends_on</code> edge orders two resources in a graph and promises nothing about a cache, a resolver or a token.</p>
+<p><strong>The private endpoint is an ARM object with a network consequence.</strong> Creating it is a control-plane write; reaching it is a data-plane path that depends on a subnet, a route, a firewall decision and a name. The resource can be perfectly healthy while the path does not exist.</p>
+<p>Figure 1 places creation, authorization and name resolution on separate clocks and shows what each unfinished clock looks like from the client.</p>
+<div class="mermaid-container"><div class="mermaid-label">A Successful ARM Create Can Precede Data-Plane Access</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    START["terraform apply"] --> ARM["ARM accepts the resource<br/>201 Created"]
+    ARM --> RBAC["Role assignment written<br/>scope and condition stored"]
+    ARM --> NIC["Private endpoint NIC<br/>address allocated"]
+    RBAC --> TOKEN{"Token reissued<br/>since the write?"}
+    NIC --> LINK{"Zone linked to the<br/>runner VNet?"}
+    TOKEN -->|"no"| STALE["Stale group claims<br/>403 despite the role"]
+    TOKEN -->|"yes"| AUTH{"Role, scope and<br/>condition all match?"}
+    LINK -->|"no"| PUBLIC["Public answer<br/>public endpoint closed"]
+    LINK -->|"yes"| PRIVATE["Endpoint address<br/>returned"]
+    AUTH -->|"no"| DENY["403<br/>AuthorizationPermissionMismatch"]
+    AUTH -->|"yes"| OK["Data-plane request<br/>200"]
+    PUBLIC --> NETFAIL["403 or timeout<br/>no role will fix it"]
+    PRIVATE --> OK
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class START,ARM,AUTH primary;
+    class RBAC,NIC,TOKEN,LINK,PRIVATE secondary;
+    class OK,PUBLIC ok;
+    class STALE,DENY,NETFAIL danger;
+</pre></div>
+<p>Figure 2 turns the same three clocks into a readiness board, because a status page is easier to argue with than a paragraph.</p>
+<div class="text-center my-4"><svg viewBox="0 0 820 430" width="100%" role="img" aria-labelledby="fig-ready-t fig-ready-d" id="fig-ready" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-ready-t">Three readiness clocks started by one apply</title>
+  <desc id="fig-ready-d">One apply starts three independent clocks. The control plane finishes when ARM commits the resource. Authorization finishes when the role assignment is written and the client presents a token that carries it. Name resolution finishes when the private DNS zone is linked to the client network and holds a record for the resource. A crimson band states that a clean apply proves only the first clock.</desc>
+  <style>
+#fig-ready text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-ready .cap {font-size:15px;font-weight:700}
+#fig-ready .hdr {font-size:13px;font-weight:700;fill:#ffffff}
+#fig-ready .sub {font-size:11px;fill:#f8f9fa}
+#fig-ready .b {font-weight:600}
+#fig-ready .small {font-size:11px;fill:#5a6e82}
+#fig-ready .row {fill:#ffffff;stroke:#16476A;stroke-width:1}
+#fig-ready .done {fill:#3B9797}
+#fig-ready .wait {fill:#c4873b}
+#fig-ready .band {fill:#BF092F;fill-opacity:0.08;stroke:#BF092F;stroke-dasharray:5 4}
+</style>
+  <rect x="0" y="0" width="820" height="430" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="30">One apply, one green check, three independent states</text>
+
+  <rect x="24" y="54" width="248" height="240" rx="8" fill="#eef3f7" stroke="#132440"/>
+  <rect x="24" y="54" width="248" height="42" rx="8" fill="#132440"/>
+  <text class="hdr" x="40" y="72">1 · Control plane</text>
+  <text class="sub" x="40" y="88">ARM write, 201 Created</text>
+  <rect class="row" x="36" y="108" width="224" height="40" rx="6"/>
+  <text class="b" x="46" y="126">Resource committed</text>
+  <text class="small" x="46" y="141">provider, schema, region</text>
+  <rect class="row" x="36" y="154" width="224" height="40" rx="6"/>
+  <text class="b" x="46" y="172">Management role checked</text>
+  <text class="small" x="46" y="187">the caller may write it</text>
+  <rect class="row" x="36" y="200" width="224" height="40" rx="6"/>
+  <text class="b" x="46" y="218">Response returned</text>
+  <text class="small" x="46" y="233">apply exits here</text>
+  <rect class="done" x="36" y="248" width="224" height="36" rx="6"/>
+  <text class="hdr" x="46" y="271">complete at apply</text>
+
+  <rect x="286" y="54" width="248" height="240" rx="8" fill="#eef3f7" stroke="#16476A"/>
+  <rect x="286" y="54" width="248" height="42" rx="8" fill="#16476A"/>
+  <text class="hdr" x="302" y="72">2 · Authorization</text>
+  <text class="sub" x="302" y="88">data-plane RBAC</text>
+  <rect class="row" x="298" y="108" width="224" height="40" rx="6"/>
+  <text class="b" x="308" y="126">Assignment stored</text>
+  <text class="small" x="308" y="141">scope, principal, condition</text>
+  <rect class="row" x="298" y="154" width="224" height="40" rx="6"/>
+  <text class="b" x="308" y="172">Token reissued</text>
+  <text class="small" x="308" y="187">group claims refreshed</text>
+  <rect class="row" x="298" y="200" width="224" height="40" rx="6"/>
+  <text class="b" x="308" y="218">Condition evaluated</text>
+  <text class="small" x="308" y="233">container or prefix match</text>
+  <rect class="wait" x="298" y="248" width="224" height="36" rx="6"/>
+  <text class="b" x="308" y="271">pending, often minutes</text>
+
+  <rect x="548" y="54" width="248" height="240" rx="8" fill="#eef3f7" stroke="#3B9797"/>
+  <rect x="548" y="54" width="248" height="42" rx="8" fill="#3B9797"/>
+  <text class="hdr" x="564" y="72">3 · Name resolution</text>
+  <text class="sub" x="564" y="88">private DNS zone</text>
+  <rect class="row" x="560" y="108" width="224" height="40" rx="6"/>
+  <text class="b" x="570" y="126">Zone linked</text>
+  <text class="small" x="570" y="141">to the client network</text>
+  <rect class="row" x="560" y="154" width="224" height="40" rx="6"/>
+  <text class="b" x="570" y="172">Record present</text>
+  <text class="small" x="570" y="187">written by the zone group</text>
+  <rect class="row" x="560" y="200" width="224" height="40" rx="6"/>
+  <text class="b" x="570" y="218">Resolver cache warm</text>
+  <text class="small" x="570" y="233">TTL decides how long</text>
+  <rect class="wait" x="560" y="248" width="224" height="36" rx="6"/>
+  <text class="b" x="570" y="271">pending, often minutes</text>
+
+  <rect class="band" x="24" y="312" width="772" height="56" rx="8"/>
+  <text class="b" x="40" y="335">The apply proves the first column only.</text>
+  <text x="40" y="356">A read from the workload proves all three, and it is the only evidence that survives a review.</text>
+  <text x="24" y="392" class="small">A 403 immediately after a clean apply is not a regression. It is an unfinished column.</text>
+</svg></div>
+<p><strong>Read the board as three questions, not one status.</strong> Does the resource exist, does the caller's token carry the grant, and does the name reach the private address? Only the third question is answered by DNS, and only the second by RBAC.</p>
+<h2 id="trace-the-real-runner-through-dns-and-private-endpoints">Trace the Real Runner Through DNS and Private Endpoints</h2>
+<p><strong>The runner is part of the topology, and it is usually the wrong part.</strong> A hosted CI agent sits outside every VNet you built, so it can create a private endpoint it will never reach. The only honest test runs from a NIC that inherits the subnet's route table, firewall rules and resolver.</p>
+<p><strong>Resolution happens before a single byte of the request.</strong> The client asks for the account's public host name, receives a CNAME into the privatelink namespace, and asks again. Only a zone linked to the client's own network answers that second question with the endpoint address.</p>
+<p><strong>A zone is three objects and one link.</strong> The zone owns the namespace, the virtual network link makes it answer for a given VNet, and the record maps the resource name to the NIC address. A zone without a link is invisible, and a link without a record answers nothing.</p>
+<p><strong>Let the zone group write the record.</strong> The endpoint's <code>private_dns_zone_group</code> block creates and owns the A record for the life of the endpoint. Write that record by hand and you have two owners of one name, which is how a stale address survives an endpoint rebuild.</p>
+<p><strong>Link every client VNet, not only the endpoint VNet.</strong> Resolution follows links and never follows peering. A spoke that can route to the hub still receives the public answer until the zone is linked to that spoke as well.</p>
+<p><strong>The private endpoint changes the address, not the name.</strong> The client still sends the public host name in SNI and in the Host header, and the certificate still matches that name. Connecting to the IP literal breaks TLS and, on storage, breaks the request signing path too.</p>
+<p><strong>One endpoint covers one subresource.</strong> Blob and vault are different services with different zones and different group identifiers, so an account serving files and queues needs an endpoint per subresource.</p>
+<p><strong>Caching outlives the record.</strong> A resolver that cached the public answer keeps returning it until the TTL expires, which is why a correct link can look broken for minutes and then heal with no configuration change.</p>
+<p><strong>Four symptoms, four different repairs.</strong> A private answer with a timeout is routing or filtering, a public answer with a working call is DNS, a private answer with a certificate error is the host name, and a private answer with a 403 is authorization.</p>
+<p>Figure 3 follows the resolver first and the permission check last, because that is the order the client experiences.</p>
+<div class="mermaid-container"><div class="mermaid-label">Trace the Real Runner Through DNS and Private Endpoints</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    Q["Client resolves<br/>account host name"] --> C["Public DNS returns CNAME<br/>into privatelink namespace"]
+    C --> L{"Zone linked to the<br/>client VNet?"}
+    L -->|"no"| PUB["Public address<br/>returned"]
+    L -->|"yes"| R{"A record for the<br/>resource name?"}
+    R -->|"no"| NX["No answer<br/>resolution fails"]
+    R -->|"yes"| IP["Endpoint address<br/>private IP"]
+    IP --> P{"Route and filter<br/>admit 443?"}
+    P -->|"no"| TMO["Timeout<br/>no service error"]
+    P -->|"yes"| S{"SNI and Host match<br/>the public name?"}
+    S -->|"no"| TLS["TLS failure<br/>wrong address used"]
+    S -->|"yes"| A{"Data role at<br/>this scope?"}
+    A -->|"no"| D4["403<br/>AuthorizationPermissionMismatch"]
+    A -->|"yes"| OK["200<br/>read or write"]
+    PUB --> PE{"Public access<br/>disabled?"}
+    PE -->|"yes"| BLK["403 or refused<br/>the design working"]
+    PE -->|"no"| LEAK["Served publicly<br/>the design never applied"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class Q,C,L,R primary;
+    class IP,PE,A secondary;
+    class OK,BLK ok;
+    class NX,TMO,TLS,D4,PUB danger;
+    class LEAK warn;
+</pre></div>
+<h2 id="distinguish-role-assignment-from-effective-access">Distinguish Role Assignment from Effective Access</h2>
+<p><strong>An assignment is a stored record; a token is the evidence.</strong> ARM keeps the scope, the role definition, the principal and any optional condition. The data plane evaluates the access token attached to the request, whose group claims were frozen when that token was issued.</p>
+<p><strong>That freeze explains most "the role is there" tickets.</strong> Adding a principal to a group applies on the next token, not the next second. A long-lived session can carry stale claims for the token's full lifetime.</p>
+<p><strong>Scope sets reach and never sets sufficiency.</strong> A blob data role at account scope covers every container, the same role at container scope covers one. A management role at the same scope contributes no data action whatsoever.</p>
+<p><strong>The two vault authorization models are mutually exclusive.</strong> With <code>rbac_authorization_enabled</code> set to true, access policies are not consulted at all. A vault migrated with policies intact looks configured and refuses everyone those policies were meant to admit.</p>
+<p><strong>Key Vault Reader is metadata, not content.</strong> It lists the vault and describes its objects; reading a secret value needs a role that carries the secret read action. Granting Reader and expecting a secret back is the most common misreading of the built-in role list.</p>
+<p><strong>An ABAC condition can only narrow a grant.</strong> A condition on container name or blob prefix, paired with <code>condition_version</code> 2.0, turns one assignment into a scoped one. A condition that never evaluates true produces a listed assignment and a hard deny, with no warning at plan time.</p>
+<p><strong>Eligible is not active.</strong> A PIM-eligible assignment appears in the role list and grants nothing until it is activated. An access review that counts assignments therefore overstates access by exactly the eligible ones.</p>
+<p><strong>Two layers sit above every allow.</strong> A deny assignment outranks any role assignment, and a token that drops group claims cannot satisfy a group-based grant even when the membership is correct.</p>
+<p><strong>Overgrown group membership fails quietly.</strong> When a principal belongs to too many groups, the token omits them and expects the service to resolve membership separately. A group-based grant that worked for a small team can stop applying the month the team grows.</p>
+<p><strong>Propagation has a shape you can measure.</strong> Assignments usually appear within minutes, and the right response is a bounded retry with a deadline rather than a fixed sleep. When the deadline passes, the deadline is the evidence that something other than latency is wrong.</p>
+<p><strong>Built-in role names are display names.</strong> The provider resolves a name to a definition at apply time, so a custom role that shares a display name with a built-in one is not the role you reviewed. Pin the definition ID wherever the role is load-bearing.</p>
+<p><strong>Test with the principal, not with yourself.</strong> A successful read as an owner proves the network and nothing about the workload identity. The check has to use the same principal, the same token acquisition path and the same network position as production.</p>
+<p>Figure 4 shows the five gates a request passes before a role assignment becomes an allowed call.</p>
+<div class="text-center my-4"><svg viewBox="0 0 820 440" width="100%" role="img" aria-labelledby="fig-gates-t fig-gates-d" id="fig-gates" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-gates-t">Five gates between a role assignment and an allowed data-plane call</title>
+  <desc id="fig-gates-d">A role assignment passes five gates before it becomes access. The assignment must exist, the presented token must carry the claim, the scope must cover the resource, the condition must evaluate true, and the network path must admit the call. Each gate has its own failure label on the right, and only all five together produce a 200.</desc>
+  <style>
+#fig-gates text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-gates .cap {font-size:15px;font-weight:700}
+#fig-gates .w {fill:#ffffff}
+#fig-gates .b {font-weight:600}
+#fig-gates .d {font-size:11px;fill:#f8f9fa}
+#fig-gates .num {font-size:13px;font-weight:700;fill:#ffffff}
+#fig-gates .fail {fill:#BF092F;fill-opacity:0.08;stroke:#BF092F;stroke-width:1.2}
+#fig-gates .f {font-size:11px;font-weight:600;fill:#BF092F}
+#fig-gates .verd {fill:#3B9797;fill-opacity:0.12;stroke:#3B9797}
+</style>
+  <rect x="0" y="0" width="820" height="440" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="30">An assignment is one gate, not the door</text>
+
+  <rect x="24" y="56" width="520" height="50" rx="7" fill="#132440"/>
+  <rect x="36" y="69" width="24" height="24" rx="4" fill="#3B9797"/>
+  <text class="num" x="48" y="86" text-anchor="middle">1</text>
+  <text class="b w" x="72" y="76">Assignment exists</text>
+  <text class="d" x="72" y="93">role, scope, principal, condition stored in ARM</text>
+  <rect class="fail" x="560" y="56" width="236" height="50" rx="7"/>
+  <text class="f" x="574" y="76">none listed anywhere</text>
+  <text x="574" y="93">the grant was never written</text>
+
+  <rect x="24" y="116" width="520" height="50" rx="7" fill="#16476A"/>
+  <rect x="36" y="129" width="24" height="24" rx="4" fill="#3B9797"/>
+  <text class="num" x="48" y="146" text-anchor="middle">2</text>
+  <text class="b w" x="72" y="136">Token carries the claim</text>
+  <text class="d" x="72" y="153">group membership as of token issue</text>
+  <rect class="fail" x="560" y="116" width="236" height="50" rx="7"/>
+  <text class="f" x="574" y="136">403 with a valid role</text>
+  <text x="574" y="153">reissue the token, then retry</text>
+
+  <rect x="24" y="176" width="520" height="50" rx="7" fill="#16476A"/>
+  <rect x="36" y="189" width="24" height="24" rx="4" fill="#3B9797"/>
+  <text class="num" x="48" y="206" text-anchor="middle">3</text>
+  <text class="b w" x="72" y="196">Scope covers the resource</text>
+  <text class="d" x="72" y="213">container, account, vault or subscription</text>
+  <rect class="fail" x="560" y="176" width="236" height="50" rx="7"/>
+  <text class="f" x="574" y="196">403 on a sibling resource</text>
+  <text x="574" y="213">role sits on the wrong scope</text>
+
+  <rect x="24" y="236" width="520" height="50" rx="7" fill="#3B9797"/>
+  <rect x="36" y="249" width="24" height="24" rx="4" fill="#132440"/>
+  <text class="num" x="48" y="266" text-anchor="middle">4</text>
+  <text class="b w" x="72" y="256">Condition evaluates true</text>
+  <text class="d" x="72" y="273">container name or blob prefix matches</text>
+  <rect class="fail" x="560" y="236" width="236" height="50" rx="7"/>
+  <text class="f" x="574" y="256">allowed role, denied call</text>
+  <text x="574" y="273">the filter excluded this object</text>
+
+  <rect x="24" y="296" width="520" height="50" rx="7" fill="#3B9797"/>
+  <rect x="36" y="309" width="24" height="24" rx="4" fill="#132440"/>
+  <text class="num" x="48" y="326" text-anchor="middle">5</text>
+  <text class="b w" x="72" y="316">Network path admits the call</text>
+  <text class="d" x="72" y="333">zone answer, route, firewall decision</text>
+  <rect class="fail" x="560" y="296" width="236" height="50" rx="7"/>
+  <text class="f" x="574" y="316">timeout, or a bare refusal</text>
+  <text x="574" y="333">no role change will help</text>
+
+  <rect class="verd" x="24" y="364" width="772" height="56" rx="8"/>
+  <text class="b" x="40" y="387">Only all five gates produce a 200.</text>
+  <text x="40" y="407">A role assignment answers gate one, which is why "it is assigned" and "it works" are different claims.</text>
+</svg></div>
+<p><strong>Read the right column as a diagnosis list.</strong> Each failure has a different owner, a different log and a different fix, and only the second and fourth are ever repaired by touching a role assignment.</p>
+<h2 id="handle-storage-and-key-vault-errors-as-evidence">Handle Storage and Key Vault Errors as Evidence</h2>
+<p><strong>A 403 is a family, not a diagnosis.</strong> Storage separates a data-role failure from a network refusal with a machine-readable code, and Key Vault does the same. The message is prose written for a human; the code is the part you can branch on.</p>
+<p><strong>AuthorizationPermissionMismatch is the RBAC code.</strong> Storage returns it when the token is valid and the identity lacks the data action at that scope. Treat it as proof that DNS, routing and TLS all worked, because the service had to receive the request in order to reject it on authorization.</p>
+<p><strong>A bare refusal usually means the request never reached the data plane.</strong> When public access is disabled and the client resolved the public name, the call is stopped at the edge. No role change repairs that, and adding one hides the real defect for a week.</p>
+<p><strong>Key Vault names its refusals too.</strong> <code>ForbiddenByFirewall</code> points at the vault's network rules, while an RBAC refusal names the missing data action in its message body. The pair tells you which of two independent systems said no.</p>
+<p><strong>A 401 is about the token, not the role.</strong> An audience mismatch, an expired credential or a token from the wrong tenant fails before any authorization lookup runs. A token minted for the management plane will never read a secret.</p>
+<p><strong>Turning off Shared Key changes which error appears.</strong> The account stops accepting key-signed requests and says so, which is a configuration refusal rather than a permission one. A connection string that worked last week fails with no RBAC change at all.</p>
+<p><strong>The request ID is the join key.</strong> The client log, the service log and a support case are only connected by the correlation identifier returned in the error. Record it with the timestamp, status and host name, and the transcript becomes evidence rather than a screenshot.</p>
+<p><strong>Sanitize before the transcript leaves the machine.</strong> Drop the authorization header, the SAS signature fields, connection strings and secret values. Keep the status, the error code, the request ID, the host name, the resolved address and the audience host.</p>
+<p><strong>One variable per attempt.</strong> Change the role, the scope, the condition or the network rule, never two together, or the next success cannot be attributed. The same discipline applies to the DNS link, which is the fastest reversible variable in the system.</p>
+<p><strong>Probe with a read that changes nothing.</strong> A container list or a secret metadata read is repeatable and leaves no state behind. A write mixes the authorization question with a data question that is harder to unwind.</p>
+<p>Figure 5 groups the three refusal families by what each one proves.</p>
+<div class="text-center my-4"><svg viewBox="0 0 820 440" width="100%" role="img" aria-labelledby="fig-triage-t fig-triage-d" id="fig-triage" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-triage-t">Three refusal families and the evidence each one carries</title>
+  <desc id="fig-triage-d">A permission refusal carries a data-role error code and proves the network path worked. A firewall refusal carries a network error code and proves the request never reached the service. A token refusal carries a 401 and proves nothing about authorization. A crimson band asks for sanitized evidence rather than a widened role.</desc>
+  <style>
+#fig-triage text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:11.5px}
+#fig-triage .cap {font-size:15px;font-weight:700}
+#fig-triage .hdr {font-size:12.5px;font-weight:700;fill:#ffffff}
+#fig-triage .sub {font-size:10.5px;fill:#f8f9fa}
+#fig-triage .b {font-weight:600}
+#fig-triage .lbl {font-size:10px;font-weight:600;fill:#5a6e82}
+#fig-triage .fix {fill:#3B9797;fill-opacity:0.12;stroke:#3B9797}
+#fig-triage .band {fill:#BF092F;fill-opacity:0.08;stroke:#BF092F;stroke-dasharray:5 4}
+</style>
+  <rect x="0" y="0" width="820" height="440" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="28">Same status code, three different owners</text>
+
+  <rect x="20" y="44" width="252" height="300" rx="8" fill="#ffffff" stroke="#BF092F" stroke-width="1.3"/>
+  <rect x="20" y="44" width="252" height="44" rx="8" fill="#BF092F"/>
+  <text class="hdr" x="34" y="63">403 · permission</text>
+  <text class="sub" x="34" y="79">the service saw the request</text>
+  <text class="lbl" x="34" y="110">ERROR CODE</text>
+  <text class="b" x="34" y="128">AuthorizationPermissionMismatch</text>
+  <text class="lbl" x="34" y="154">PROVES</text>
+  <text x="34" y="172">DNS, route and TLS all worked</text>
+  <text class="lbl" x="34" y="198">FIRST CHECK</text>
+  <text x="34" y="216">role scope, then condition</text>
+  <text class="lbl" x="34" y="242">APPROPRIATE FIX</text>
+  <rect class="fix" x="30" y="252" width="232" height="76" rx="6"/>
+  <text x="40" y="272">Add the data role at the</text>
+  <text x="40" y="290">narrowest scope that works,</text>
+  <text x="40" y="308">then retry with a new token.</text>
+
+  <rect x="286" y="44" width="252" height="300" rx="8" fill="#ffffff" stroke="#c4873b" stroke-width="1.3"/>
+  <rect x="286" y="44" width="252" height="44" rx="8" fill="#c4873b"/>
+  <text class="hdr" x="300" y="63">403 · network</text>
+  <text class="sub" x="300" y="79">the edge stopped it</text>
+  <text class="lbl" x="300" y="110">ERROR CODE</text>
+  <text class="b" x="300" y="128">ForbiddenByFirewall</text>
+  <text class="lbl" x="300" y="154">PROVES</text>
+  <text x="300" y="172">the address reached is public</text>
+  <text class="lbl" x="300" y="198">FIRST CHECK</text>
+  <text x="300" y="216">resolved address, then ACL</text>
+  <text class="lbl" x="300" y="242">APPROPRIATE FIX</text>
+  <rect class="fix" x="296" y="252" width="232" height="76" rx="6"/>
+  <text x="306" y="272">Link the zone or widen the</text>
+  <text x="306" y="290">firewall rule. A role change</text>
+  <text x="306" y="308">only hides this failure.</text>
+
+  <rect x="552" y="44" width="252" height="300" rx="8" fill="#ffffff" stroke="#132440" stroke-width="1.3"/>
+  <rect x="552" y="44" width="252" height="44" rx="8" fill="#132440"/>
+  <text class="hdr" x="566" y="63">401 · token</text>
+  <text class="sub" x="566" y="79">no authorization lookup ran</text>
+  <text class="lbl" x="566" y="110">ERROR CODE</text>
+  <text class="b" x="566" y="128">invalid token or audience</text>
+  <text class="lbl" x="566" y="154">PROVES</text>
+  <text x="566" y="172">nothing about the role</text>
+  <text class="lbl" x="566" y="198">FIRST CHECK</text>
+  <text x="566" y="216">which resource the token targets</text>
+  <text class="lbl" x="566" y="242">APPROPRIATE FIX</text>
+  <rect class="fix" x="562" y="252" width="232" height="76" rx="6"/>
+  <text x="572" y="272">Request a token for the</text>
+  <text x="572" y="290">service host in the right</text>
+  <text x="572" y="308">tenant, then repeat the call.</text>
+
+  <rect class="band" x="20" y="364" width="784" height="56" rx="8"/>
+  <text class="b" x="36" y="387">Keep the code and the request ID, drop the credential.</text>
+  <text x="36" y="407">A transcript with a bearer token or a SAS signature is an incident, not evidence.</text>
+</svg></div>
+<p><strong>Read the middle column before widening anything.</strong> A firewall refusal is the one case where adding a permission feels like progress and guarantees a second incident, because the grant is unused and the path stays closed.</p>
+<h2 id="prove-readiness-and-a-safe-failure-recovery">Prove Readiness and a Safe Failure Recovery</h2>
+<p><strong>Readiness is a recorded test, not an elapsed time.</strong> A check that runs with the runtime identity, through the runtime path, and stores its result can be reviewed later. A sleep records only that the pipeline was patient.</p>
+<p><strong>Four proofs cover the system.</strong> The name resolves to the endpoint address, the route and filter admit the port, the identity is allowed the action, and an unauthorized caller is refused. The fourth proof is the one that shows the first three are actually in force.</p>
+<p><strong>Order the changes so a failure stays recoverable.</strong> Create with public access enabled and a narrow firewall, add the endpoint, the zone and the link, prove resolution and a read from the runner, then close public access and prove the outside refusal.</p>
+<p><strong>The management plane is the way back.</strong> Closing public access closes the data plane and leaves ARM open, so a privileged operator can re-enable it with the same root or a reviewed CLI change. That is the recovery boundary, and a policy that denies the change removes it.</p>
+<p><strong>Rehearse the DNS failure while it is cheap.</strong> Unlink the zone, resolve again, confirm the public answer returns, then relink. It is reversible in one apply, and it proves that the name, not the endpoint, is what steers the client.</p>
+<p><strong>Terraform cannot wait for what it cannot see.</strong> The provider has no signal for "the data plane agrees", so the wait belongs in your test rather than in a sleep resource. A sleep that happens to be long enough today is a timeout that fails under load tomorrow.</p>
+<p><strong>Record what remains assumed.</strong> Token lifetime, resolver TTL, group membership source, policy exemptions and the single subnet you tested from are all assumptions. A readiness claim that hides them is a claim about one machine at one moment.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Prove Readiness and a Safe Failure Recovery</h4><p><strong>Execution status: design-only.</strong> These steps were not run against a live subscription, and no timing below is a measurement. Use a disposable resource group and keep every command's output as evidence.</p>
+<p><strong>Prerequisites.</strong> Terraform 1.17.1 with hashicorp/azurerm 5.13.0, a subscription where you can create role assignments, a storage account and a Key Vault, a runner inside a spoke subnet with its own route table and resolver, and a second principal that must be refused.</p>
+<ol><li>Create the account and the vault with public access still enabled and a firewall that admits only the runner's subnet. Confirm the apply succeeds and that the account and vault exist through ARM.</li><li>Create the private endpoint for the blob subresource and the vault subresource, each with a private DNS zone group, and link both zones to the runner's VNet.</li><li>Resolve the account host and the vault host from the runner. Both answers must be the endpoint addresses; record the addresses and the time of the query.</li><li>Read the effective routes on the runner NIC and confirm that the endpoint subnet prefix wins over any broader route. A route table entry that loses longest-prefix selection is invisible here.</li><li>Assign the workload identity the blob data role at container scope and the vault secret role at vault scope. Do not touch public access yet.</li><li>Read one blob and one secret as that identity. If either fails, read the error code before changing anything, then retry once with a freshly issued token.</li><li>Disable public access on both resources, then repeat both reads from outside the VNet. Expect a refusal rather than a timeout, and record which code arrives.</li><li>Unlink the blob zone, resolve again from the runner, confirm the public answer, then relink and confirm the private answer returns.</li></ol>
+<div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Check</th><th>Method</th><th>Pass condition</th><th>Failure signal</th></tr></thead><tbody><tr><td>Control plane</td><td>Apply, then read both resources through ARM</td><td>Both exist with the intended settings</td><td>Apply failed, so later steps prove nothing</td></tr><tr><td>Resolution</td><td>Resolve both hosts from the runner</td><td>Answers equal the endpoint addresses</td><td>Public answer, so the zone is not linked</td></tr><tr><td>Route</td><td>Effective routes on the runner NIC</td><td>Endpoint prefix wins</td><td>A broader route wins, or a None route appears</td></tr><tr><td>Authorization</td><td>Read one object as the workload identity</td><td>Success against the private address</td><td>403 with a data-role code, so check scope first</td></tr><tr><td>Denial</td><td>Read from outside after public access is closed</td><td>Refusal with a network code</td><td>Success, so the public path is still open</td></tr><tr><td>Recovery</td><td>Unlink the zone, resolve, relink</td><td>Public answer, then the private answer again</td><td>No change, so another zone is answering</td></tr></tbody></table></div>
+<p><strong>Expected observation.</strong> The apply finishes long before the reads succeed, the first read as the workload identity is the step most likely to fail, and the failure is a code rather than a timeout. After the zone is relinked the same command succeeds with no other change, which is the proof that the name was the only variable.</p>
+<p><strong>Failure checks.</strong> The lab fails if a clean apply is treated as readiness, if a timeout is answered with a role change, if the outside read succeeds after public access is closed, or if the only artifact is a terminal transcript with a token in it. It also fails if the runner used for the test is a hosted agent outside the VNet.</p>
+<p><strong>Cost and cleanup.</strong> Two private endpoints, two zones and their links, and a small runner bill by the hour; retained blob versions and a soft-deleted vault outlive the resources that created them. Destroy the workload root, then the network root, and confirm that no endpoint NIC, zone link or DNS record remains.</p>
+<p><strong>Evidence to keep.</strong> The apply output, both resolved addresses with timestamps, the effective route list, one allowed and one refused response with their error codes and request IDs, and the state list after destroy.</p>
+<p><strong>References</strong> (checked 6 November 2026): <a href="https://registry.terraform.io/providers/hashicorp/azurerm/5.13.0/docs/resources/role_assignment">role assignment</a>, <a href="https://registry.terraform.io/providers/hashicorp/azurerm/5.13.0/docs/resources/key_vault">Key Vault</a>, <a href="https://registry.terraform.io/providers/hashicorp/azurerm/5.13.0/docs/resources/private_endpoint">private endpoint</a>, and <a href="https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns">private endpoint DNS</a>.</p></div>
+<p><strong>The closing rule is the one that survives a version bump.</strong> A resource exists when ARM says so, a caller is allowed when the data plane says so, and a name resolves when the linked zone says so. Only a test that asks all three, as the runtime identity, turns three green lights into one honest answer.</p>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Azure Storage: Blob Access, Data-Plane Permissions and State Backends</h5><p class="text-muted small mb-2">Manage account and container configuration while separating network access, authorization and stored data</p><a href="azure-storage-data-plane-state.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">Key Vault and Managed Identity: Permissions, Secret Persistence and Recovery</h5><p class="text-muted small mb-2">Separate secure storage, caller authorization and Terraform artifact exposure</p><a href="azure-key-vault-identity-secret-lifecycle.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

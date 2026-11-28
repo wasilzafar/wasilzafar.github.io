@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Separate instance/resource principals from OKE workload identity through a controlled provider-specific rehearsal." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, Oracle Cloud Infrastructure, oracle/oci, OCI Identity Deep Dive" />
+    <meta property="og:title" content="OCI Identity Deep Dive: Dynamic Groups, Resource Principals and OKE Workloads" />
+    <meta property="og:description" content="Separate instance/resource principals from OKE workload identity through a controlled provider-specific rehearsal" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/oci-principals-policy-workload-boundaries.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/oci-principals-policy-workload-boundaries-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/oci-principals-policy-workload-boundaries-tw.jpg" />
+
+    <title>OCI Identity Deep Dive: Dynamic Groups, Resource Principals and OKE Workloads - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/oci-principals-policy-workload-boundaries.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">OCI Identity Deep Dive: Dynamic Groups, Resource Principals and OKE Workloads</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>34 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Separate instance/resource principals from OKE workload identity through a controlled provider-specific rehearsal</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#identify-which-principal-model-the-workload-actually-uses" onclick="closeNav()">Identify Which Principal Model the Workload Actually Uses</a></li><li><a href="#map-compartment-and-policy-evaluation" onclick="closeNav()">Map Compartment and Policy Evaluation</a></li><li><a href="#verify-feature-and-sdk-or-provider-prerequisites" onclick="closeNav()">Verify Feature and SDK or Provider Prerequisites</a></li><li><a href="#test-a-narrow-grant-and-a-denied-operation" onclick="closeNav()">Test a Narrow Grant and a Denied Operation</a></li><li><a href="#document-rotation-and-recovery-owners" onclick="closeNav()">Document Rotation and Recovery Owners</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="identify-which-principal-model-the-workload-actually-uses">Identify Which Principal Model the Workload Actually Uses</h2>
+<p><strong>Four principal names cover every caller this page tests, and one of them is routinely misread.</strong> A user, a compute instance, a platform resource such as a function, and an OKE workload. The node is not a fifth name: it is an instance principal that happens to host pods, which is exactly why pod permissions leak onto it.</p>
+<div class="highlight-box crimson">
+<h4 class="highlight-title"><i class="fas fa-server me-2"></i>The node is an instance principal</h4>
+<p>A pod has no identity of its own unless you attach a workload principal. The node signs as an instance, so every process on it can inherit that grant; keep node permissions to image pull and give application data to the workload identity.</p>
+</div>
+<p><strong>A user principal is the only one that carries a durable secret.</strong> The caller proves identity with an API key pair or a one-hour security token, and a group membership decides what the resulting session may do. That key survives the laptop, the ticket and the contractor, so rotation is a calendar event with a human owner rather than a platform behaviour.</p>
+<p><strong>An instance principal is the instance, not the process.</strong> The certificate comes from the instance metadata service, IAM resolves the instance through a matching rule, and Oracle states plainly that anyone who can access the instance inherits its privileges. Every pod on that node can sign as the instance, because the pod is a process on the same machine.</p>
+<p><strong>The instance starts with one grant nobody can remove.</strong> Oracle documents that every compute instance principal receives a compartment-inspect permission that lists compartments, their descriptions and their free-form tags across the tenancy. It cannot be revoked, so "no permissions yet" is not a state a node can actually be in.</p>
+<p><strong>A resource principal narrows the same machinery to one platform resource.</strong> Functions inject a session token and a private key into the execution environment, and the matching rule names a resource type or a resource OCID rather than an instance. The token is valid only for the resources the group was granted, so the blast radius is the function instead of the host.</p>
+<p><strong>OKE workload identity is not a dynamic group at all.</strong> The identity is the triple of cluster, namespace and service account, and the documented policy subject is <code>any-user</code> with four request conditions. Oracle states that workload identities cannot currently be used with dynamic groups, so no matching rule will ever make one a member.</p>
+<p><strong>The operational difference is who chooses the identity.</strong> A process cannot decide to be a different instance, and a function cannot decide to be a different resource. A pod can choose a service account by mounting that account's token, which makes the workload manifest part of the authorization decision.</p>
+<p><strong>Enhanced cluster is a gate, not a setting.</strong> Workload identity exists only on enhanced clusters, and an enhanced cluster must be VCN-native when it is created. A basic cluster built with a public endpoint has no upgrade path, so a lab assembled the old way cannot test this principal at all.</p>
+<div class="mermaid-container"><div class="mermaid-label">Identify Which Principal Model the Workload Actually Uses</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    R["Code that calls OCI<br/>a terminal, a job or a pod"] --> W{"Where does it run?"}
+    W -->|"a laptop or CI"| U["User principal<br/>API key or security token"]
+    W -->|"a compute instance"| I["Instance principal<br/>certificate from the metadata service"]
+    W -->|"Functions or Data Flow"| P["Resource principal<br/>injected token and private key"]
+    W -->|"an OKE pod"| E{"Enhanced cluster?"}
+    E -->|"no"| X0["No workload identity<br/>the pod can only borrow the node"]
+    E -->|"yes"| K["Workload identity<br/>cluster, namespace, service account"]
+    U --> G["Group membership<br/>named by a policy"]
+    I --> G
+    P --> G
+    K --> A["any-user statement<br/>with request conditions"]
+    G --> D{"Verb and location<br/>granted?"}
+    A --> D
+    D -->|"no"| X1["404 NotAuthorizedOrNotFound<br/>existence hidden on purpose"]
+    D -->|"yes"| Y["Call allowed<br/>Audit records the principal"]
+    I -.->|"inherited by every pod"| X2["Node grant reaches<br/>the whole instance"]
+    K -.->|"not a group member"| X3["Workload identities<br/>cannot join a dynamic group"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class R primary;
+    class W,E,D warn;
+    class U,I,P secondary;
+    class G,A,K,Y ok;
+    class X0,X1,X2,X3 danger;
+</pre></div>
+<p><strong>Figure 1 asks where the code runs before it asks what permission it needs.</strong> The first branch that matters is the third row: a function and an instance share the dynamic-group mechanism but not the scope, and a pod is the one caller that bypasses that mechanism entirely.</p>
+<div class="text-center my-4"><svg viewBox="0 0 880 470" width="100%" role="img" aria-labelledby="fig-ocdd1-lanes-title fig-ocdd1-lanes-desc" id="fig-ocdd1-lanes" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-ocdd1-lanes-title">Four principal models and the scope each one hands to a single grant</title>
+  <desc id="fig-ocdd1-lanes-desc">Four lanes. The user principal authenticates with a durable key and is matched by group membership. The instance principal authenticates with a certificate from the instance metadata service and is matched by a dynamic group rule, so every pod on the node shares it. The resource principal authenticates with an injected session token and private key and is matched by a rule on the resource type or OCID. The workload principal is the triple of cluster, namespace and service account and is matched by request conditions in an any-user statement. A crimson footer states that every pod that reaches the metadata service signs as the instance, and a navy footer states that naming two of the three workload conditions grants nothing.</desc>
+  <style>
+#fig-ocdd1-lanes text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-ocdd1-lanes .cap {font-size:16px;font-weight:700}
+#fig-ocdd1-lanes .sub {font-size:12px;fill:#5a6e82}
+#fig-ocdd1-lanes .h {font-size:12px;font-weight:700}
+#fig-ocdd1-lanes .s {font-size:11px}
+#fig-ocdd1-lanes .w {fill:#ffffff}
+#fig-ocdd1-lanes .lane1 {fill:#132440;fill-opacity:0.05;stroke:#132440;stroke-dasharray:6 5}
+#fig-ocdd1-lanes .lane2 {fill:#16476A;fill-opacity:0.05;stroke:#16476A;stroke-dasharray:6 5}
+#fig-ocdd1-lanes .lane3 {fill:#3B9797;fill-opacity:0.07;stroke:#3B9797;stroke-dasharray:6 5}
+#fig-ocdd1-lanes .lane4 {fill:#c4873b;fill-opacity:0.10;stroke:#c4873b;stroke-dasharray:6 5}
+  </style>
+  <rect x="0" y="0" width="880" height="470" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="30">Four lanes, four scopes, one shared instance</text>
+  <text class="sub" x="24" y="50">An administrator matches the first three. The pod chooses the fourth by mounting a token.</text>
+
+  <rect class="lane1" x="18" y="70" width="202" height="258" rx="8"/>
+  <rect x="18" y="70" width="202" height="30" rx="8" fill="#132440"/>
+  <text class="h w" x="30" y="90">USER PRINCIPAL</text>
+  <rect x="30" y="112" width="178" height="52" rx="6" fill="#132440"/>
+  <text class="h w" x="42" y="132">A person or a job</text>
+  <text class="s w" x="42" y="149">API key or token</text>
+  <rect x="30" y="174" width="178" height="52" rx="6" fill="#16476A"/>
+  <text class="h w" x="42" y="194">Group membership</text>
+  <text class="s w" x="42" y="211">grant outlives the job</text>
+  <text class="s" x="30" y="250">Rotation is a human event.</text>
+  <text class="s" x="30" y="268">The key outlives the ticket.</text>
+  <text class="s" x="30" y="300">Kept for the console and</text>
+  <text class="s" x="30" y="316">the first bootstrap run.</text>
+
+  <rect class="lane2" x="232" y="70" width="202" height="258" rx="8"/>
+  <rect x="232" y="70" width="202" height="30" rx="8" fill="#16476A"/>
+  <text class="h w" x="244" y="90">INSTANCE PRINCIPAL</text>
+  <rect x="244" y="112" width="178" height="52" rx="6" fill="#16476A"/>
+  <text class="h w" x="256" y="132">The compute instance</text>
+  <text class="s w" x="256" y="149">certificate from IMDS</text>
+  <rect x="244" y="174" width="178" height="52" rx="6" fill="#132440"/>
+  <text class="h w" x="256" y="194">A matching rule</text>
+  <text class="s w" x="256" y="211">compartment, OCID or tag</text>
+  <text class="s" x="244" y="250">Every pod can reach it.</text>
+  <text class="s" x="244" y="268">One grant, whole node.</text>
+  <text class="s" x="244" y="300">Certificates rotate often.</text>
+  <text class="s" x="244" y="316">One list is unavoidable.</text>
+
+  <rect class="lane3" x="446" y="70" width="202" height="258" rx="8"/>
+  <rect x="446" y="70" width="202" height="30" rx="8" fill="#3B9797"/>
+  <text class="h w" x="458" y="90">RESOURCE PRINCIPAL</text>
+  <rect x="458" y="112" width="178" height="52" rx="6" fill="#3B9797"/>
+  <text class="h w" x="470" y="132">One platform resource</text>
+  <text class="s w" x="470" y="149">injected token and key</text>
+  <rect x="458" y="174" width="178" height="52" rx="6" fill="#132440"/>
+  <text class="h w" x="470" y="194">A matching rule</text>
+  <text class="s w" x="470" y="211">resource type or OCID</text>
+  <text class="s" x="458" y="250">Blast radius is the function.</text>
+  <text class="s" x="458" y="268">The token is cached briefly.</text>
+  <text class="s" x="458" y="300">Rule variables are not</text>
+  <text class="s" x="458" y="316">the instance ones.</text>
+
+  <rect class="lane4" x="660" y="70" width="202" height="258" rx="8"/>
+  <rect x="660" y="70" width="202" height="30" rx="8" fill="#c4873b"/>
+  <text class="h" x="672" y="90">OKE WORKLOAD</text>
+  <rect x="672" y="112" width="178" height="52" rx="6" fill="#c4873b"/>
+  <text class="h" x="684" y="132">Cluster plus namespace</text>
+  <text class="s" x="684" y="149">plus service account</text>
+  <rect x="672" y="174" width="178" height="52" rx="6" fill="#132440"/>
+  <text class="h w" x="684" y="194">Policy conditions</text>
+  <text class="s w" x="684" y="211">no dynamic group</text>
+  <text class="s" x="672" y="250">Enhanced clusters only.</text>
+  <text class="s" x="672" y="268">Chosen by the pod spec.</text>
+  <text class="s" x="672" y="300">A typo in one value</text>
+  <text class="s" x="672" y="316">fails without naming it.</text>
+
+  <rect x="18" y="344" width="844" height="34" rx="6" fill="#BF092F" fill-opacity="0.08" stroke="#BF092F"/>
+  <text class="h" x="32" y="366">Anything that can reach the instance metadata service signs as the instance, including every pod.</text>
+  <rect x="18" y="386" width="844" height="34" rx="6" fill="#132440" fill-opacity="0.06" stroke="#132440"/>
+  <text x="32" y="408">The workload identity is a triple. A statement that names two of the three conditions grants nothing.</text>
+  <text class="sub" x="440" y="444" text-anchor="middle">Scope is set by the object that is matched, not by the name of the policy.</text>
+</svg></div>
+<p><strong>Figure 2 puts the four lanes beside the scope each one hands to a single statement.</strong> The user lane is the only one where a credential can be copied. The instance lane is the only one where a grant is shared by processes the grant author never considered.</p>
+<div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Principal</th><th>Authenticates with</th><th>Matched by</th><th>Policy subject</th><th>One grant reaches</th></tr></thead><tbody><tr><td>User</td><td>a password plus MFA, or an API key</td><td>group membership</td><td><code>group</code></td><td>every resource the group can reach</td></tr><tr><td>Instance</td><td>a certificate from the metadata service</td><td>dynamic group rule</td><td><code>dynamic-group</code></td><td>every process and pod on that instance</td></tr><tr><td>Resource</td><td>an injected session token and private key</td><td>dynamic group rule on the resource</td><td><code>dynamic-group</code></td><td>one function, or one compartment of functions</td></tr><tr><td>Workload</td><td>a projected service account token, exchanged by an SDK</td><td>cluster, namespace and service account</td><td><code>any-user</code> with conditions</td><td>one workload, one call at a time</td></tr></tbody></table></div>
+<p><strong>The table is a revocation map, not a naming guide.</strong> Removing a person from a group, deleting an API key, rewriting a matching rule and editing a workload condition are four different operations performed by four different owners. A runbook that says "rotate the credential" for all four is wrong in three of the rows.</p>
+<p><strong>Two principals can be legitimate at the same time.</strong> A controller inside a pod may use workload identity while the kubelet on the same node uses the instance principal to pull images. The design is sound; the failure is letting the second one cover for the first when a workload policy is wrong.</p>
+<p><strong>Write the principal into the ticket before the grant.</strong> A request that says "give the app read access" is unanswerable, because the answer changes the object you create and the owner who can revoke it. A request that names the model, the compartment and the target is a policy statement waiting for a reviewer.</p>
+<h2 id="map-compartment-and-policy-evaluation">Map Compartment and Policy Evaluation</h2>
+<p><strong>A policy is evaluated at the resource, not at the caller.</strong> The statement's location clause must contain the compartment where the target lives; where the principal was created is irrelevant. A dynamic group is a tenancy-level object and can still be granted one verb in one child compartment.</p>
+<p><strong>Attachment decides inheritance, and the direction is downward only.</strong> A policy attached to a compartment applies to that compartment and its descendants. A statement inside it may name a deeper path such as <code>platform:app-prod</code>, but nothing a child policy says can widen the parent, and no statement narrows a broader one.</p>
+<div class="highlight-box navy">
+<h4 class="highlight-title"><i class="fas fa-arrow-down-long me-2"></i>Allow-only, downward only</h4>
+<p>OCI policies never deny. Inheritance runs from a compartment to its descendants, so a broad parent grant can only be removed by editing the parent, not by adding a narrower child statement.</p>
+</div>
+<p><strong>Verbs are a ladder, and the rungs are not synonyms.</strong> Inspect lists resources and metadata; read adds their content; use adds working with existing resources; manage adds create, delete and permission changes. A "read-only" grant written with inspect returns a list and then fails the call the application actually makes.</p>
+<div class="highlight-box amber">
+<h4 class="highlight-title"><i class="fas fa-list me-2"></i>Inspect is not read</h4>
+<p>Inspect lists resources and metadata; read adds content; use adds working with existing resources. A verb chosen one rung too low passes the console check and fails the application, so test the real call.</p>
+</div>
+<p><strong>There is no deny statement anywhere in the language.</strong> The implicit deny applies only to what no statement grants. A tenancy-wide manage statement cannot be corrected by a later, narrower statement; the only fix is to remove or replace the broad one, which makes every wildcard a decision that needs a named owner.</p>
+<p><strong>A matching rule is membership, and membership is not authorization.</strong> The rule compiles to a set of resources, and the policy decides what that set may do. A principal that matches a rule but is named by no statement behaves exactly like a principal that matches nothing, including the same 404 response.</p>
+<p><strong>A rule that matches one node pool has to use a tag, because a compartment is too coarse.</strong> A pool's defined tags propagate to its instances, so <code>ALL {instance.compartment.id = '&lt;compartment-ocid&gt;', tag.ops.pool.value = 'oke-nodes'}</code> selects that pool and leaves the rest of the compartment outside the group. Rules combine into one set, so a second rule can silently undo the narrowness of the first.</p>
+<p><strong>A function rule selects the resource type before the OCID.</strong> <code>ALL {resource.type = 'fnfunc', resource.compartment.id = '&lt;compartment-ocid&gt;'}</code> covers every function in that compartment, which suits a shared automation library and is too broad for one privileged job. Narrow it to <code>resource.id</code> when the function's authority is not shared with its neighbours.</p>
+<p><strong>An exclusion is written inside the rule, not in the policy.</strong> <code>ALL {instance.compartment.id = '&lt;compartment-ocid&gt;', instance.id != '&lt;instance-ocid&gt;'}</code> removes one host from an otherwise compartment-wide group, and it is the only supported way to subtract. A policy cannot subtract at all, so the rule is the last point where a narrower set is still possible.</p>
+<p><strong>Rule syntax is checked when you save it; the OCIDs are not.</strong> A mistyped compartment OCID produces a valid rule that matches no resource. The symptom arrives an hour later as an authorization failure, and the natural response — widen the policy — makes the real defect permanent.</p>
+<p><strong>Matching variables are not interchangeable between principal kinds.</strong> Instance rules use an instance prefix and resource rules use a resource prefix, so <code>instance.compartment.id</code> and <code>resource.compartment.id</code> are different tests even though they read alike. A function's group written with the instance form is syntactically fine and matches nothing.</p>
+<p><strong>A resource rule can select by defined tag, not by free-form tag.</strong> Oracle documents that free-form tags are not supported in that rule form, so a lab that tags a function with a free-form label and expects the group to fill will wait forever. Use a defined tag namespace or the resource OCID.</p>
+<p><strong>The workload statement has no subject keyword.</strong> The documented form is <code>any-user</code> plus conditions on principal type, namespace, service account and cluster OCID, so that condition list is the entire boundary. Omit the principal-type condition and the statement grants every user in the tenancy the verb, which is the single most expensive typo in this model.</p>
+<p><strong>A typo in a workload condition fails silently at the policy layer.</strong> IAM stores the strings; it does not confirm that the namespace or the service account exists. The plan succeeds, the policy is accepted, and the pod fails at token exchange with a message that rarely names the mismatched value.</p>
+<p><strong>Cross-compartment access needs a workload mapping before the policy matters.</strong> A mapping binds a namespace on a cluster to a target compartment, and it is namespace-wide, so service-account conditions do the finer scoping inside it. Creating one requires the bind permission in the target compartment as well as manage on the mappings in the cluster's compartment.</p>
+<p><strong>Attachment is the administration boundary.</strong> Anyone with manage policies where a policy is attached can rewrite every statement in it, including statements about compartments below. That is why the grant that lets a pipeline change infrastructure should not sit in the same attachment as the grant that lets it change policy.</p>
+<div class="mermaid-container"><div class="mermaid-label">Map Compartment and Policy Evaluation</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','signalColor':'#5a6e82','noteBkgColor':'#c4873b','noteTextColor':'#132440','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    Q["Signed request<br/>or bearer token"] --> P{"Principal resolved?"}
+    P -->|"signature or token rejected"| E1["401 NotAuthenticated<br/>a credential problem"]
+    P -->|"a user"| UG["Group membership<br/>domain plus name"]
+    P -->|"an instance or a resource"| MG{"Dynamic group<br/>matching rule"}
+    P -->|"an OKE workload"| WL{"Cluster, namespace<br/>and service account"}
+    MG -->|"rule matches"| ST["Statement in the resource<br/>compartment chain"]
+    MG -->|"not yet, up to one hour"| E2["404 NotAuthorizedOrNotFound<br/>principal unknown"]
+    WL -->|"conditions hold"| ST
+    WL -->|"no mapping or a typo"| E3["404 NotAuthorizedOrNotFound<br/>triple not recognised"]
+    UG --> ST
+    ST --> V{"Verb covers<br/>the operation?"}
+    V -->|"no"| E4["404 NotAuthorizedOrNotFound<br/>inspect is not read"]
+    V -->|"yes"| C{"Target and request<br/>conditions hold?"}
+    C -->|"no"| E5["404 NotAuthorizedOrNotFound<br/>condition mismatch"]
+    C -->|"yes"| OK["Allowed<br/>Audit records principalId"]
+    ST -.->|"attached higher"| INH["Children inherit<br/>never the parent"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class Q,ST primary;
+    class P,MG,WL,V,C warn;
+    class UG,OK,INH secondary;
+    class E1,E2,E3,E4,E5 danger;
+</pre></div>
+<p><strong>Figure 3 separates the four ways a well-formed request still fails.</strong> A 401 means the credential was not accepted and belongs to the principal owner. Every 404 in the diagram means the credential was fine and an authorization fact was missing, which is why the responder differs at each branch.</p>
+<p><strong>The slow branch is the one that gets misdiagnosed.</strong> A newly launched instance is a stranger for up to an hour after a rule change, and during that hour every call looks like a policy error. Record the rule change time in the incident, then wait rather than widening the statement.</p>
+<p><strong>A named group and a group OCID are the same object only while the group exists.</strong> Delete a dynamic group and recreate it with the same name and you have a different principal with a different OCID, while the policy text still reads as if nothing changed. That is the concrete mechanism behind "do not derive permissions from a similarly named identity."</p>
+<h2 id="verify-feature-and-sdk-or-provider-prerequisites">Verify Feature and SDK or Provider Prerequisites</h2>
+<p><strong>Pin both versions before you debug a principal.</strong> This page is written against Terraform 1.17.1 and provider <code>oracle/oci</code> 9.12.1, and a floating provider range can move the authentication surface between runs. A provider upgrade changes the hand-off more often than it changes any single resource argument.</p>
+<p><strong>The provider selects the model with one argument, and the argument is not evidence.</strong> Setting the auth mode to an instance or workload value removes the tenancy, user and key fields, which is convenient and also hides a wrong choice. Terraform will happily plan with a principal that cannot do anything, because the mode is a string and the identity is resolved at request time.</p>
+<p><strong>Instance principal mode still needs a region.</strong> The instance supplies a certificate, not an endpoint, so the provider block or the environment must say which region to call. Omitting it produces a configuration error that reads like a missing credential.</p>
+<p><strong>Resource principal mode reads four environment values that the platform injects.</strong> The version marker, the session token path, the private key path and the region are set by Functions, and the provider consumes them without any credential attribute in the block. Since provider 5.0.0 a region in the block overrides the injected one, which is a deliberate feature and an easy way to point a function at the wrong region.</p>
+<p><strong>Workload identity mode has no credential fields at all.</strong> The pod mounts a projected service account token, the provider exchanges it, and the plan file therefore contains no key material. That property is the strongest argument for the model, and it depends entirely on the pod spec mounting the token in the first place.</p>
+<p><strong>The exchange is an SDK feature with a version floor.</strong> Python needs 2.111.0 or later and Go needs 65.32.0 or later; an older client has no workload identity provider, so the failure is a missing class rather than a denied call. Java splits the floor between its legacy and standard lines, and .NET and Ruby carry equivalent minimums.</p>
+<p><strong>Oracle documents the supported path as an OCI SDK, and states that the console and the API are not supported for this principal.</strong> That rules out the usual probe, so the honest proof is the application's own client, or the Terraform provider running with the workload identity mode. Either way the token is exchanged in the container, which is where the policy conditions are finally tested.</p>
+<p><strong>An enhanced cluster is the first hard gate, and it is a create-time decision.</strong> Workload identity needs enhanced, enhanced needs a VCN-native endpoint, and a basic cluster built the older way cannot be upgraded into that shape. Check the cluster type in state before writing a single policy for a workload.</p>
+<p><strong>The namespace and service account are Kubernetes objects, not OCI resources.</strong> Terraform can create them through the Kubernetes provider, but the OCI policy cannot depend on them and IAM will not validate them. That missing edge is why the policy can be planned before the workload exists, and why the first sign of a mistake is a running pod.</p>
+<p><strong>Four facts can only be checked at runtime, and all four belong in the lab plan.</strong> Whether the namespace and service account exist, whether the image contains a client that can perform the exchange, whether the triple in the policy matches the triple the pod presents, and whether the denied call is actually denied. Everything else — provider version, auth mode, cluster type, policy syntax — is visible before the apply.</p>
+<div class="text-center my-4"><svg viewBox="0 0 880 470" width="100%" role="img" aria-labelledby="fig-ocdd1-gates-title fig-ocdd1-gates-desc" id="fig-ocdd1-gates" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-ocdd1-gates-title">Six prerequisite gates, split between what a plan can prove and what only a runtime exchange can prove</title>
+  <desc id="fig-ocdd1-gates-desc">A vertical chain of six gates: pinned Terraform and provider versions, an explicit authentication mode, an enhanced VCN-native cluster, a namespace and service account, a client that supports the token exchange, and a pair of allowed and denied calls. A navy panel lists the facts visible at plan time, including provider version, auth mode, cluster type and policy syntax. An amber panel lists the facts only proven at runtime, including whether the namespace and service account exist, whether the image supports the exchange, whether the condition triple matches, and whether the denied call is denied. A crimson footer states that a basic cluster has no upgrade path to workload identity, and an amber footer states that a policy does not check that the namespace exists.</desc>
+  <style>
+#fig-ocdd1-gates text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-ocdd1-gates .cap {font-size:16px;font-weight:700}
+#fig-ocdd1-gates .sub {font-size:12px;fill:#5a6e82}
+#fig-ocdd1-gates .h {font-size:12px;font-weight:700}
+#fig-ocdd1-gates .s {font-size:11px}
+#fig-ocdd1-gates .w {fill:#ffffff}
+#fig-ocdd1-gates .flow {fill:none;stroke:#5a6e82;stroke-width:1.6}
+  </style>
+  <defs>
+    <marker id="ocdd1g-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5a6e82"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="880" height="470" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="30">Six gates, and four facts that need a run</text>
+  <text class="sub" x="24" y="50">The provider can prove version, mode and schema. Only the exchange proves the identity.</text>
+
+  <rect x="24" y="72" width="470" height="42" rx="6" fill="#132440"/>
+  <text class="h w" x="38" y="90">1. Versions pinned</text>
+  <text class="s w" x="38" y="106">Terraform 1.17.1 and oracle/oci 9.12.1 resolve exactly</text>
+  <rect x="24" y="122" width="470" height="42" rx="6" fill="#16476A"/>
+  <text class="h w" x="38" y="140">2. Auth mode chosen</text>
+  <text class="s w" x="38" y="156">APIKey, InstancePrincipal, ResourcePrincipal or OKEWorkloadIdentity</text>
+  <rect x="24" y="172" width="470" height="42" rx="6" fill="#16476A"/>
+  <text class="h w" x="38" y="190">3. Cluster type and network</text>
+  <text class="s w" x="38" y="206">enhanced, and VCN-native since the first apply</text>
+  <rect x="24" y="222" width="470" height="42" rx="6" fill="#3B9797"/>
+  <text class="h w" x="38" y="240">4. Namespace and service account</text>
+  <text class="s w" x="38" y="256">Kubernetes objects that IAM cannot see or check</text>
+  <rect x="24" y="272" width="470" height="42" rx="6" fill="#3B9797"/>
+  <text class="h w" x="38" y="290">5. Client supports the exchange</text>
+  <text class="s w" x="38" y="306">an SDK version floor, baked into the image</text>
+  <rect x="24" y="322" width="470" height="42" rx="6" fill="#132440"/>
+  <text class="h w" x="38" y="340">6. One allowed and one denied call</text>
+  <text class="s w" x="38" y="356">recorded as evidence, not inferred from a plan</text>
+
+  <line class="flow" x1="259" y1="114" x2="259" y2="120" marker-end="url(#ocdd1g-arrow)"/>
+  <line class="flow" x1="259" y1="164" x2="259" y2="170" marker-end="url(#ocdd1g-arrow)"/>
+  <line class="flow" x1="259" y1="214" x2="259" y2="220" marker-end="url(#ocdd1g-arrow)"/>
+  <line class="flow" x1="259" y1="264" x2="259" y2="270" marker-end="url(#ocdd1g-arrow)"/>
+  <line class="flow" x1="259" y1="314" x2="259" y2="320" marker-end="url(#ocdd1g-arrow)"/>
+
+  <rect x="520" y="72" width="336" height="140" rx="8" fill="#132440" fill-opacity="0.05" stroke="#132440" stroke-dasharray="6 5"/>
+  <rect x="520" y="72" width="336" height="30" rx="8" fill="#132440"/>
+  <text class="h w" x="534" y="92">VISIBLE IN THE PLAN</text>
+  <text class="s" x="534" y="120">the provider version that resolved</text>
+  <text class="s" x="534" y="140">the auth string in the block</text>
+  <text class="s" x="534" y="160">the cluster type in state</text>
+  <text class="s" x="534" y="180">the policy text as accepted</text>
+
+  <rect x="520" y="224" width="336" height="140" rx="8" fill="#c4873b" fill-opacity="0.10" stroke="#c4873b" stroke-dasharray="6 5"/>
+  <rect x="520" y="224" width="336" height="30" rx="8" fill="#c4873b"/>
+  <text class="h" x="534" y="244">ONLY PROVEN AT RUNTIME</text>
+  <text class="s" x="534" y="272">that the namespace and service account exist</text>
+  <text class="s" x="534" y="292">that the image can perform the exchange</text>
+  <text class="s" x="534" y="312">that the triple matches the policy</text>
+  <text class="s" x="534" y="332">that the denied call is denied</text>
+
+  <rect x="24" y="382" width="832" height="34" rx="6" fill="#BF092F" fill-opacity="0.08" stroke="#BF092F"/>
+  <text class="h" x="38" y="404">A basic cluster has no path to workload identity. The type is settled at create time.</text>
+  <rect x="24" y="424" width="832" height="32" rx="6" fill="#132440" fill-opacity="0.06" stroke="#132440"/>
+  <text x="38" y="445">A policy does not check that the namespace exists. A typo plans cleanly and fails in the pod.</text>
+</svg></div>
+<p><strong>Figure 4 splits the gates into what a reviewer can settle in a pull request and what only a run can settle.</strong> The left column is a short checklist; the right column is the reason the lab ends with eight recorded calls instead of a green plan.</p>
+<p><strong>Pin the provider and then prove the pin.</strong> A version constraint of <code>~&gt; 9.12</code> is a range, and a lock file is the only record of what actually ran. Read the resolved version from the lock file, not from the constraint, when you attach evidence to the change.</p>
+<p><strong>Treat the cluster type as an input contract.</strong> If the workload root receives a cluster OCID without the enhanced property, every other gate is wasted effort. Publish the type as an output from the cluster root and assert it in the workload root, so a wrong cluster reference fails before the policy is written.</p>
+<h2 id="test-a-narrow-grant-and-a-denied-operation">Test a Narrow Grant and a Denied Operation</h2>
+<p><strong>The test is four pairs, not four probes.</strong> Each principal gets one allowed call and one denied call, and each pair isolates a different variable: the verb, the target, the location, and the condition triple. Four successes would prove almost nothing; the denials are what pin the boundary.</p>
+<p><strong>Build the denial first.</strong> A grant you cannot deny is a grant you do not understand, and a denial that arrives as a 401 means you tested the credential instead of the policy. Write the expected status for both calls before either is run.</p>
+<p><strong>The user pair proves the verb ladder.</strong> The group holds read on buckets in <code>app-prod</code>, which is enough to list them. Listing succeeds; attempting to create a bucket returns the not-authorized family, because create needs manage and no second statement adds it. That is the same principal, the same compartment and a different verb.</p>
+<p><strong>The instance pair proves the node cannot read workload data.</strong> The node's dynamic group holds read on container repositories, which is enough to pull an image. Pulling one image by digest succeeds, and reading an object from the workload bucket is denied in the same compartment. This is the pair that proves the node grant was not quietly widened to cover the application.</p>
+<p><strong>The resource pair proves location.</strong> The function's matching rule selects one resource type in its own compartment, and its policy grants bundle reads in <code>app-vault</code> for one secret. Reading that secret succeeds; the same call against a secret in <code>app-finance</code> fails on location, with the verb and the resource type unchanged.</p>
+<p><strong>The workload pair proves the triple.</strong> The pod lists objects in <code>app-prod</code> with the granted service account and succeeds. A second pod in the same namespace, running the same image with a different service account, makes the identical call and is denied. Nothing about the network, the image or the region changed.</p>
+<p><strong>Run the workload denial as a namespace swap too, once.</strong> The same service account name in a second namespace is the closest thing to a copy of the identity that Kubernetes can produce, and it must fail. If it succeeds, the policy is missing the namespace condition and is granting more than one workload.</p>
+<p><strong>A denial is only evidence when the credential is good.</strong> The 404 family means the caller authenticated and the authorization fact was missing; a 401 means the certificate, token or signature was rejected. Record the class, not just "failed", because the two send the investigation to different owners.</p>
+<p><strong>Read the target condition test in the right direction.</strong> A denial on a second bucket in the same compartment proves the condition is doing work. A denial on a bucket in another compartment proves only that the location clause is narrow, and those are different guarantees.</p>
+<p><strong>Never derive a grant from a name.</strong> A dynamic group called for workloads, a service account called for workloads and a policy condition called for workloads are three unrelated objects. Only the condition triple authorizes a pod, and only the matching rule authorizes a resource.</p>
+<p><strong>Repeat the denied call after every rule change.</strong> The rule window is about an hour, and the function token is cached for fifteen minutes, so a denial taken immediately after an edit may be a stale success. Time-stamp the rule change and the evidence line together.</p>
+<p><strong>The node test is the one reviewers skip.</strong> A workload policy can be perfect while the node holds the same permission for an unrelated reason, and the pod will still work when the workload policy is removed. Only a denied call from the node itself distinguishes the two.</p>
+<p><strong>Keep the node grant to what the kubelet needs.</strong> Image pull, volume attach and node lifecycle are instance-level concerns; bucket reads, secret reads and queue writes are workload concerns. Anything from the second list that appears in a matching rule has been given to every pod on the node, including the one that mounts no service account. On a basic cluster, where workload identity does not exist, that separation is the only control available.</p>
+<div class="text-center my-4"><svg viewBox="0 0 880 470" width="100%" role="img" aria-labelledby="fig-ocdd1-matrix-title fig-ocdd1-matrix-desc" id="fig-ocdd1-matrix" xmlns="http://www.w3.org/2000/svg">
+  <title id="fig-ocdd1-matrix-title">Four principals, four dimensions, eight recorded results</title>
+  <desc id="fig-ocdd1-matrix-desc">A four-row matrix. The user row allows listing buckets in the application compartment and denies creating one, proving the verb ladder. The instance row allows pulling one image by digest through a repository grant and denies reading an object in the workload bucket, proving that a node grant does not reach application data. The resource row allows reading one secret in the vault compartment and denies reading a secret in a sibling compartment, proving the location clause. The workload row allows listing objects with the granted service account and denies the same call from a different service account in the same namespace, proving the condition triple. A crimson footer states that the instance grant is shared by every pod on the node, and a navy footer states that evidence records the OCID suffix and the status class.</desc>
+  <style>
+#fig-ocdd1-matrix text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#fig-ocdd1-matrix .cap {font-size:16px;font-weight:700}
+#fig-ocdd1-matrix .sub {font-size:12px;fill:#5a6e82}
+#fig-ocdd1-matrix .h {font-size:12px;font-weight:700}
+#fig-ocdd1-matrix .s {font-size:11px}
+#fig-ocdd1-matrix .w {fill:#ffffff}
+#fig-ocdd1-matrix .ok {fill:#3B9797;fill-opacity:0.10;stroke:#3B9797}
+#fig-ocdd1-matrix .no {fill:#BF092F;fill-opacity:0.07;stroke:#BF092F}
+  </style>
+  <rect x="0" y="0" width="880" height="470" rx="10" fill="#f8f9fa"/>
+  <text class="cap" x="24" y="30">Four principals, four dimensions, eight results</text>
+  <text class="sub" x="24" y="50">Each row isolates one variable. The denial is the evidence.</text>
+
+  <rect x="24" y="66" width="150" height="30" rx="6" fill="#132440"/>
+  <text class="h w" x="36" y="86">PRINCIPAL</text>
+  <rect x="180" y="66" width="336" height="30" rx="6" fill="#3B9797"/>
+  <text class="h w" x="192" y="86">ALLOWED CALL</text>
+  <rect x="522" y="66" width="334" height="30" rx="6" fill="#BF092F"/>
+  <text class="h w" x="534" y="86">DENIED CALL</text>
+
+  <rect x="24" y="102" width="150" height="60" rx="6" fill="#132440"/>
+  <text class="h w" x="36" y="126">User</text>
+  <text class="s w" x="36" y="144">durable key</text>
+  <rect class="ok" x="180" y="102" width="336" height="60" rx="6"/>
+  <text class="h" x="192" y="126">list buckets in app-prod</text>
+  <text class="s" x="192" y="144">granted by read on buckets</text>
+  <rect class="no" x="522" y="102" width="334" height="60" rx="6"/>
+  <text class="h" x="534" y="126">create a bucket there</text>
+  <text class="s" x="534" y="144">manage is missing, verb denied</text>
+
+  <rect x="24" y="168" width="150" height="60" rx="6" fill="#16476A"/>
+  <text class="h w" x="36" y="192">Instance</text>
+  <text class="s w" x="36" y="210">the node itself</text>
+  <rect class="ok" x="180" y="168" width="336" height="60" rx="6"/>
+  <text class="h" x="192" y="192">pull an image by digest</text>
+  <text class="s" x="192" y="210">granted by read on repositories</text>
+  <rect class="no" x="522" y="168" width="334" height="60" rx="6"/>
+  <text class="h" x="534" y="192">read an object in the bucket</text>
+  <text class="s" x="534" y="210">no object grant, isolation proof</text>
+
+  <rect x="24" y="234" width="150" height="60" rx="6" fill="#3B9797"/>
+  <text class="h w" x="36" y="258">Resource</text>
+  <text class="s w" x="36" y="276">one function</text>
+  <rect class="ok" x="180" y="234" width="336" height="60" rx="6"/>
+  <text class="h" x="192" y="258">read one secret in app-vault</text>
+  <text class="s" x="192" y="276">granted by target.secret.id</text>
+  <rect class="no" x="522" y="234" width="334" height="60" rx="6"/>
+  <text class="h" x="534" y="258">read a secret in app-finance</text>
+  <text class="s" x="534" y="276">location outside the statement</text>
+
+  <rect x="24" y="300" width="150" height="60" rx="6" fill="#c4873b"/>
+  <text class="h" x="36" y="324">Workload</text>
+  <text class="s" x="36" y="342">one pod identity</text>
+  <rect class="ok" x="180" y="300" width="336" height="60" rx="6"/>
+  <text class="h" x="192" y="324">list objects in app-prod</text>
+  <text class="s" x="192" y="342">granted by the full triple</text>
+  <rect class="no" x="522" y="300" width="334" height="60" rx="6"/>
+  <text class="h" x="534" y="324">same call, other service account</text>
+  <text class="s" x="534" y="342">triple mismatch, same namespace</text>
+
+  <rect x="24" y="374" width="832" height="34" rx="6" fill="#BF092F" fill-opacity="0.08" stroke="#BF092F"/>
+  <text class="h" x="38" y="396">The instance grant is shared by every pod on the node. Row two is the isolation proof.</text>
+  <rect x="24" y="416" width="832" height="30" rx="6" fill="#132440" fill-opacity="0.06" stroke="#132440"/>
+  <text x="38" y="436">Evidence keeps the OCID suffix, the status class and the time. Never the full response.</text>
+</svg></div>
+<p><strong>Figure 5 is the acceptance sheet for this deep dive.</strong> Working down the rows moves the variable from the verb, to the target condition, to the location, to the identity triple, which is the order in which a broken grant usually fails.</p>
+<p><strong>Record the pair, not the success.</strong> An evidence line that says "the workload could read the bucket" cannot be reviewed. A line that names the allowed call, the denied call, the status class and the time can be reproduced by someone who was not in the room.</p>
+<p><strong>Clean up the principals, not just the resources.</strong> A lab that deletes the cluster but leaves four dynamic groups and three policies has left standing authority with no owner. The teardown order is workload objects, then policy statements, then dynamic groups, then the cluster and network.</p>
+<h2 id="document-rotation-and-recovery-owners">Document Rotation and Recovery Owners</h2>
+<p><strong>Authorization has a lifecycle even when the credential does not.</strong> Instance certificates rotate several times a day without an operator, while an API key sits unchanged until a person remembers it. A design that documents only the credential describes half the lifecycle and none of the revocation.</p>
+<p><strong>Rotation and revocation are different operations.</strong> Issuing a second key does not remove the first, and restarting a pod does not remove a grant. Revocation is the act that removes a principal from a group, deletes a key, edits a condition or deletes a policy, and it needs a named owner who can perform it at three in the morning.</p>
+<p><strong>The revocation clock decides the incident note.</strong> A user group change takes effect on the next call; a dynamic group rule takes about an hour; a function's resource token is cached for fifteen minutes; a workload is re-evaluated at its next token exchange. Quote the slowest one for the principal involved, not the fastest one in the table.</p>
+<p><strong>Name an owner per principal, not per environment.</strong> The person who can edit the matching rule is usually not the person who can edit the policy, and neither may be able to create the cluster. Splitting the owners is a control; documenting it as one team is how the control disappears in a reorganisation.</p>
+<p><strong>The recovery path must be narrower than the incident it answers.</strong> A break-glass group with a broad grant is acceptable when its membership is empty in steady state and its use is logged. A permanent second key for the same user is not a recovery path; it is the incident waiting to happen.</p>
+<p><strong>Deleting a dynamic group is not a rename.</strong> The name must be unique across all groups and dynamic groups in the tenancy, the OCID changes on recreation, and the group cannot be deleted while it still has members. A recovery runbook that recreates a group by name leaves every policy pointing at the old OCID.</p>
+<p><strong>Write the stale window into the runbook beside the revocation step.</strong> "Remove from the group, then expect up to one hour" is an operationally honest instruction. "Remove from the group" alone produces a second incident in which the grant appears not to have been removed.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Document Rotation and Recovery Owners</h4><p><strong>Status: design-only.</strong> No Oracle Cloud tenancy, credential or billable resource was used, and none of these steps was executed. The versions are Terraform 1.17.1 and provider <code>oracle/oci</code> 9.12.1; every identifier is a placeholder you supply from a disposable compartment.</p>
+<p><strong>Prerequisites.</strong> One sandbox tenancy with an identity domain you administer, four compartments you own, an enhanced VCN-native cluster, one function, one bucket, one vault secret, and a group that can read policies but not edit them. Cost stays near zero if the cluster is destroyed the same day.</p>
+<div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Principal</th><th>What rotates</th><th>Revoke by</th><th>Stale window</th><th>Evidence to keep</th></tr></thead><tbody><tr><td>User</td><td>API key, and a token that expires hourly</td><td>delete the key, remove the group membership</td><td>next call</td><td>key fingerprint and the denied call after removal</td></tr><tr><td>Instance</td><td>certificate from the metadata service</td><td>change the matching rule or remove the instance</td><td>about one hour</td><td>rule text, change time, denied call from the node</td></tr><tr><td>Resource</td><td>injected token and private key</td><td>change the rule or the policy</td><td>fifteen-minute token cache</td><td>function OCID suffix and the denied secret read</td></tr><tr><td>Workload</td><td>projected service account token</td><td>edit the condition or delete the policy</td><td>next token exchange</td><td>triple, plus the denied call from the second account</td></tr></tbody></table></div>
+<ol><li>Write the four principals and their owners into one table before creating anything; leave a row empty and you have found the object nobody will revoke.</li><li>Record the current time, then change one matching rule by adding an exclusion for a single instance OCID.</li><li>Immediately run the allowed call from the excluded instance and expect it to still succeed; this is the propagation window, not a policy error.</li><li>Repeat the call after the documented window and expect the denial, then restore the rule and record the second time.</li><li>Delete a user API key and repeat the user's allowed call; expect a credential failure rather than an authorization denial.</li><li>Read the function's secret with the resource principal, then edit the policy to a sibling compartment and repeat within the token cache; expect the old result until the cache expires.</li><li>Change one workload condition, such as the service account, and repeat the allowed call from the pod; expect a denial at the next exchange rather than at pod restart.</li><li>Attempt to delete the dynamic group while it still matches resources; expect a refusal, which is the reason a "recreate by name" recovery step fails.</li><li>Sanitize the evidence: keep the rule text, the condition triple, the timestamps and the status classes; delete plan files, local state and any token copied into a note.</li></ol>
+<p><strong>Expected observation.</strong> Each revocation lands at its own clock, in the order listed in the table, and the earliest change is not the fastest visible one. The excluded instance keeps working for a while, the token-bearing function keeps working for minutes, and the pod fails only when it asks for a new token.</p>
+<p><strong>Failure checks.</strong> The lab fails if the excluded instance never loses access after the window, which usually means a second rule still matches it; if the deleted key still works, which means a duplicate key exists; if the workload denial appears only after a pod restart, which suggests the policy was cached by the application rather than re-exchanged; or if the group deletion succeeds while members remain, which means the rule changed since you last looked.</p>
+<p><strong>Cleanup.</strong> Delete workload objects, then the policy statements, then the dynamic groups, then the function and cluster, then the compartments. Confirm each group is empty before deletion, and confirm the policies that named it are gone rather than repointed.</p>
+<p><strong>Evidence to keep.</strong> One row per principal with the artifact, the revocation action, the measured stale window and one denied call taken after the change. A reviewer should be able to reconstruct the whole lifecycle from those four rows without seeing a private key, a token or a full OCID.</p></div>
+<p><strong>What survives this page is the separation, not the lab.</strong> The verb ladder, the matching-rule variables, the location clause and the workload triple are the same in every tenancy. The compartments and clusters are the parts you can rebuild.</p>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">OKE and Container Registry: Cluster, Node and Workload Ownership</h5><p class="text-muted small mb-2">Stage Oracle Kubernetes infrastructure and distinguish principal models before in-cluster changes</p><a href="oci-oke-registry-workload-identity.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">OCI Vault: Keys, Secrets, Principals and Rotation Evidence</h5><p class="text-muted small mb-2">Treat secret storage and Terraform artifact persistence as distinct controls</p><a href="oci-vault-keys-secret-rotation.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

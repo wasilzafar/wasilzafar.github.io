@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="robots" content="index, follow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="alternate" type="application/rss+xml" title="Wasil Zafar RSS Feed" href="/feed.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Wasil Zafar Atom Feed" href="/atom.xml" />
+    <meta name="description" content="Separate Azure cluster infrastructure from Kubernetes API resources and image promotion." />
+    <meta name="author" content="Wasil Zafar" />
+    <meta name="keywords" content="Terraform, Azure, hashicorp/azurerm, AKS and ACR" />
+    <meta property="og:title" content="AKS and ACR: Cluster Provisioning, Workload Identity and Application Ownership" />
+    <meta property="og:description" content="Separate Azure cluster infrastructure from Kubernetes API resources and image promotion" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-06" />
+    <meta property="article:modified_time" content="2026-11-06" />
+    <meta property="article:author" content="Wasil Zafar" />
+    <meta property="article:section" content="Technology" />
+    <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/azure-aks-acr-workload-boundaries.html" />
+    <meta property="og:image" content="https://www.wasilzafar.com/images/og/series/terraform/azure-aks-acr-workload-boundaries-og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/terraform/azure-aks-acr-workload-boundaries-tw.jpg" />
+
+    <title>AKS and ACR: Cluster Provisioning, Workload Identity and Application Ownership - Wasil Zafar</title>
+    <link rel="canonical" href="https://www.wasilzafar.com/pages/series/terraform/azure-aks-acr-workload-boundaries.html" />
+
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="../../../css/main.css" type="text/css" />
+
+    <!-- KaTeX (only emitted when the page uses math) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]});"></script>
+
+    <!-- Prism.js Syntax Highlighting themes (only emitted when the page has code widgets) -->
+
+    <!-- Extra head-level scripts (only emitted when a kind needs them, e.g. exam_guide/guide's tracker export libraries) -->
+
+    <!-- Favicon -->
+    <link rel="apple-touch-icon" sizes="180x180" href="../../../images/favicon_io/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../../images/favicon_io/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../../../images/favicon_io/favicon-16x16.png">
+    <link rel="manifest" href="../../../images/favicon_io/site.webmanifest">
+
+    <!-- Google Consent Mode v2 -->
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+
+        gtag('consent', 'default', {
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'analytics_storage': 'denied',
+            'region': ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE']
+        });
+
+        gtag('consent', 'default', {
+            'ad_storage': 'granted',
+            'ad_user_data': 'granted',
+            'ad_personalization': 'granted',
+            'analytics_storage': 'granted'
+        });
+
+        gtag('set', 'url_passthrough', true);
+    </script>
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w, d, s, l, i) {
+            w[l] = w[l] || [];
+            w[l].push({
+                'gtm.start': new Date().getTime(),
+                event: 'gtm.js'
+            });
+            var f = d.getElementsByTagName(s)[0],
+                j = d.createElement(s),
+                dl = l != 'dataLayer' ? '&l=' + l : '';
+            j.async = true;
+            j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
+            f.parentNode.insertBefore(j, f);
+        })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
+    </script>
+</head>
+<body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript>
+        <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PBS8M2JR" height="0" width="0" style="display:none;visibility:hidden"></iframe>
+    </noscript>
+
+    <!-- GDPR Cookie Consent Banner -->
+    <div id="cookieBanner" class="light display-bottom" style="display: none;">
+        <div id="closeIcon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm121.6 313.1c4.7 4.7 4.7 12.3 0 17L338 377.6c-4.7 4.7-12.3 4.7-17 0L256 312l-65.1 65.6c-4.7 4.7-12.3 4.7-17 0L134.4 338c-4.7-4.7-4.7-12.3 0-17l65.6-65-65.6-65.1c-4.7-4.7-4.7-12.3 0-17l39.6-39.6c4.7-4.7 12.3-4.7 17 0l65 65.7 65.1-65.6c4.7-4.7 12.3-4.7 17 0l39.6 39.6c4.7 4.7 4.7 12.3 0 17L312 256l65.6 65.1z"></path>
+            </svg>
+        </div>
+        <div class="content-wrap">
+            <div class="msg-wrap">
+                <div class="title-wrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="20" height="20">
+                        <path fill="#3B9797" d="M510.52 255.82c-69.97-.85-126.47-57.69-126.47-127.86-70.17 0-127-56.49-127.86-126.45-27.26-4.14-55.13.3-79.72 12.82l-69.13 35.22a132.221 132.221 0 0 0-57.79 57.81l-35.1 68.88a132.645 132.645 0 0 0-12.82 80.95l12.08 76.27a132.521 132.521 0 0 0 37.16 70.37l54.64 54.64a132.036 132.036 0 0 0 70.37 37.16l76.27 12.15c27.51 4.36 55.7-.11 80.95-12.8l68.88-35.08a132.166 132.166 0 0 0 57.79-57.81l35.1-68.88c12.56-24.64 17.01-52.58 12.91-79.91zM176 368c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm32-160c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm160 128c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"></path>
+                    </svg>
+                    <h4 style="margin: 0; font-size: 18px; color: var(--color-navy); font-weight: 700;">Cookie Consent</h4>
+                </div>
+                <p style="font-size: 14px; line-height: 1.6; color: var(--color-navy); margin-bottom: 15px;">
+                    We use cookies to enhance your browsing experience, serve personalized content, and analyze our traffic.
+                    By clicking "Accept All", you consent to our use of cookies. See our
+                    <a href="/privacy-policy.html" style="color: var(--color-teal); border-bottom: 1px dotted var(--color-teal);">Privacy Policy</a>
+                    for more information.
+                </p>
+                <div id="cookieSettings" style="display: none;"></div>
+                <div id="cookieTypes" style="display: none;"></div>
+            </div>
+            <div class="btn-wrap">
+                <button id="cookieAccept">Accept All</button>
+                <button id="cookieReject">Reject All</button>
+                <button id="cookieSave" style="display: none;">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="nav-v16-wrapper">
+        <nav class="nav-v16">
+            <a href="/" class="brand">
+                <div class="brand-stack"><span></span><span></span><span></span></div>
+                <span class="brand-text">Wasil Zafar</span>
+            </a>
+            <button class="nav-v16-toggle" aria-label="Toggle navigation" onclick="toggleNav16()">
+                <span></span><span></span><span></span>
+            </button>
+            <div class="links">
+                <a href="/" class="link-3d"><div class="link-box"><span class="link-face face-front">Home</span><span class="link-face face-bottom">Home</span></div></a>
+                <a href="/#categories" class="link-3d" data-mega-trigger="topics"><div class="link-box"><span class="link-face face-front">Topics</span><span class="link-face face-bottom">Topics</span></div></a>
+                <a href="/#about" class="link-3d"><div class="link-box"><span class="link-face face-front">About</span><span class="link-face face-bottom">About</span></div></a>
+                <button class="nav-search-btn" onclick="openSearch()" aria-label="Search articles"><i class="fas fa-search"></i> Search <span class="search-shortcut">Ctrl+K</span></button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="blog-hero">
+        <div class="container py-5">
+            <div class="blog-header">
+                <a href="index.html" class="back-link"><i class="fas fa-arrow-left me-2"></i>Back to Terraform</a>
+                <h1 class="display-4 fw-bold mb-3">AKS and ACR: Cluster Provisioning, Workload Identity and Application Ownership</h1>
+                <div class="blog-meta">
+                    <span><i class="fas fa-calendar me-2"></i>November 6, 2026</span>
+
+                    <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
+                    <span class="reading-time"><i class="fas fa-clock me-1"></i>20 min read</span>
+                    <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
+                </div>
+                <p class="lead">Separate Azure cluster infrastructure from Kubernetes API resources and image promotion</p>
+            </div>
+        </div>
+    </section>
+
+    <button class="toc-toggle-btn" onclick="openNav()" title="Table of Contents" aria-label="Open Table of Contents"><i class="fas fa-list"></i></button>
+    <div id="tocSidenav" class="sidenav-toc">
+        <div class="toc-header"><h3><i class="fas fa-list me-2"></i>Table of Contents</h3><button class="closebtn" onclick="closeNav()" aria-label="Close Table of Contents">&times;</button></div>
+        <ol><li><a href="#choose-aks-network-identity-and-node-pool-contracts" onclick="closeNav()">Choose AKS Network, Identity and Node-Pool Contracts</a></li><li><a href="#keep-registry-ownership-separate-from-image-builds" onclick="closeNav()">Keep Registry Ownership Separate from Image Builds</a></li><li><a href="#distinguish-cluster-kubelet-and-workload-identities" onclick="closeNav()">Distinguish Cluster, Kubelet and Workload Identities</a></li><li><a href="#stage-kubernetes-provider-operations-after-api-readiness" onclick="closeNav()">Stage Kubernetes Provider Operations After API Readiness</a></li><li><a href="#verify-one-workload-and-respect-teardown-order" onclick="closeNav()">Verify One Workload and Respect Teardown Order</a></li></ol>
+    </div>
+    <div id="tocOverlay" class="sidenav-overlay" onclick="closeNav()"></div>
+
+    <!-- Main Content -->
+    <section class="py-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-lg-8 mx-auto">
+                    <div class="blog-content">
+<h2 id="choose-aks-network-identity-and-node-pool-contracts">Choose AKS Network, Identity and Node-Pool Contracts</h2>
+<p><strong>Three contracts are settled before the first apply.</strong> Pod addressing, API-server exposure and node-pool shape are create-time properties of an AKS cluster. Change your mind later and the honest answer is a second cluster, not an in-place edit of the first.</p>
+<p><strong>Pick the pod addressing model first.</strong> Azure CNI gives every pod an address from the VNet, so pods are routable from the network root without NAT. Overlay is the same plugin with <code>network_plugin_mode</code> set to overlay, and it draws pod addresses from a separate CIDR, which is usually what a shared VNet with a fixed address plan wants.</p>
+<p><strong>Subnet size follows pods, not nodes.</strong> With VNet-allocated pods, each node reserves addresses up to its maximum pod count, and the reservation happens before those pods exist. Size the subnet from pods per node times node count, then leave room for the surge capacity an upgrade needs.</p>
+<p><strong>Private or public is an operating choice.</strong> A private cluster puts the API server behind a private endpoint and a private DNS zone, so only a runner inside the VNet or a connected network can plan against it. Authorized IP ranges on a public endpoint are easier to operate and still closed to the open internet.</p>
+<p><strong>The cluster identity needs network rights up front.</strong> On a bring-your-own subnet, AKS creates the internal load balancer and its rules there, so the control-plane identity needs Network Contributor on that subnet. Discovering this when the first Service is created is a late and confusing failure.</p>
+<p><strong>Node pools are long-lived contracts.</strong> The system pool carries CoreDNS and the CNI, so it should be tainted against application pods and spread across zones. User pools then carry their own taints, autoscaling bounds and a <code>max_pods</code> value that matches the address budget.</p>
+<p><strong>Tier buys support, not capability.</strong> The free tier carries no financially backed uptime SLA, the standard tier adds one, and the premium tier targets mission-critical and long-term-support cases. Choose the tier from the cost of an outage rather than from habit.</p>
+<p><strong>Name the upgrade owner in the contract.</strong> An automatic channel plus a maintenance window is a decision someone must own; without an owner the cluster drifts until an add-on and a node image disagree.</p>
+<div class="mermaid-container"><div class="mermaid-label">Choose AKS Network, Identity and Node-Pool Contracts</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    NET["VNet and pod subnet<br/>from the network root"] --> CNI{"Does a pod need<br/>a VNet address?"}
+    CNI -->|"yes, flat routing"| AZ["Azure CNI<br/>subnet sized per pod"]
+    CNI -->|"no"| OV["Overlay CNI<br/>separate pod CIDR"]
+    AZ --> REACH{"Can the runner<br/>reach the API?"}
+    OV --> REACH
+    REACH -->|"private"| PRIV["Private cluster<br/>private DNS zone"]
+    REACH -->|"public"| PUB["Authorized ranges<br/>runner egress listed"]
+    PRIV --> POOL["System pool zoned and tainted<br/>user pools bounded"]
+    PUB --> POOL
+    POOL --> OWN{"Who owns<br/>upgrades?"}
+    OWN -->|"named platform team"| OK["Channel plus window<br/>add-ons upgraded in order"]
+    OWN -->|"nobody"| DRIFT["Version skew<br/>plane, nodes, add-ons"]
+    DRIFT -.->|"first symptom"| BAD["CRD or add-on fails<br/>after a node image move"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class NET,POOL primary;
+    class AZ,OV,PRIV,PUB secondary;
+    class OK ok;
+    class CNI,REACH,OWN warn;
+    class DRIFT,BAD danger;
+</pre></div>
+<div class="text-center my-4"><svg viewBox="0 0 840 440" width="100%" role="img" aria-labelledby="az07-c-title az07-c-desc" id="svg-az07-contracts">
+  <title id="az07-c-title">Three contracts and three ownership roots around one AKS cluster</title>
+  <desc id="az07-c-desc">The network root owns the VNet, pod subnet, private DNS zones and the address budget. The cluster root owns the API server, a tainted system pool and bounded user pools, plus the create-time CNI and endpoint choices. The application root owns only the namespace, the service account, the deployment and the workload identity annotation. Connectors show that the network root supplies subnets and name resolution, and the cluster root supplies the API endpoint to the application root.</desc>
+  <rect x="0" y="0" width="840" height="440" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-az07-contracts text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-az07-contracts .cap {font-size:16px;font-weight:700}
+#svg-az07-contracts .sub {font-size:12px;fill:#5a6e82}
+#svg-az07-contracts .h {font-size:13px;font-weight:700}
+#svg-az07-contracts .small {font-size:11px}
+#svg-az07-contracts .w {fill:#ffffff}
+#svg-az07-contracts .net {fill:#132440;fill-opacity:0.04;stroke:#132440;stroke-dasharray:6 5}
+#svg-az07-contracts .clu {fill:#16476A;fill-opacity:0.05;stroke:#16476A;stroke-dasharray:6 5}
+#svg-az07-contracts .app {fill:#3B9797;fill-opacity:0.07;stroke:#3B9797;stroke-dasharray:6 5}
+#svg-az07-contracts .num {font-size:12px;font-weight:700;fill:#ffffff}
+#svg-az07-contracts .flow {fill:none;stroke:#5a6e82;stroke-width:1.6}
+  </style>
+  <defs>
+    <marker id="az07-c-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5a6e82"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="30">Three contracts, three ownership roots</text>
+  <text class="sub" x="24" y="50">Pod addressing, API exposure and node-pool shape are create-time decisions.</text>
+
+  <rect class="net" x="18" y="70" width="228" height="300" rx="8"/>
+  <circle cx="38" cy="90" r="10" fill="#132440"/>
+  <text class="num" x="34" y="94">1</text>
+  <text class="h" x="56" y="94">Network root</text>
+  <text class="small" x="32" y="112">addresses and name resolution</text>
+  <rect x="32" y="124" width="200" height="52" rx="6" fill="#16476A"/>
+  <text class="h w" x="46" y="146">VNet and pod subnet</text>
+  <text class="small w" x="46" y="163">NSG, routes, delegation</text>
+  <rect x="32" y="184" width="200" height="52" rx="6" fill="#16476A"/>
+  <text class="h w" x="46" y="206">Private DNS zones</text>
+  <text class="small w" x="46" y="223">registry and API names</text>
+  <rect x="32" y="244" width="200" height="52" rx="6" fill="#3B9797"/>
+  <text class="h w" x="46" y="266">Subnet rights</text>
+  <text class="small w" x="46" y="283">Network Contributor</text>
+  <rect x="32" y="304" width="200" height="44" rx="6" fill="#c4873b"/>
+  <text class="h" x="46" y="326">Address budget</text>
+  <text class="small" x="46" y="341">pods before nodes</text>
+
+  <rect class="clu" x="274" y="70" width="292" height="300" rx="8"/>
+  <circle cx="294" cy="90" r="10" fill="#16476A"/>
+  <text class="num" x="290" y="94">2</text>
+  <text class="h" x="312" y="94">Cluster root</text>
+  <text class="small" x="288" y="112">one state, Azure API only</text>
+  <rect x="288" y="124" width="264" height="52" rx="6" fill="#132440"/>
+  <text class="h w" x="302" y="146">API server</text>
+  <text class="small w" x="302" y="163">private endpoint or ranges</text>
+  <rect x="288" y="184" width="264" height="52" rx="6" fill="#132440"/>
+  <text class="h w" x="302" y="206">System node pool</text>
+  <text class="small w" x="302" y="223">CoreDNS, zones, taint</text>
+  <rect x="288" y="244" width="264" height="52" rx="6" fill="#16476A"/>
+  <text class="h w" x="302" y="266">User node pools</text>
+  <text class="small w" x="302" y="283">bounds, taints, max pods</text>
+  <rect x="288" y="304" width="264" height="44" rx="6" fill="#BF092F"/>
+  <text class="h w" x="302" y="326">Frozen at create</text>
+  <text class="small w" x="302" y="341">CNI mode, endpoint</text>
+
+  <rect class="app" x="594" y="70" width="228" height="300" rx="8"/>
+  <circle cx="614" cy="90" r="10" fill="#3B9797"/>
+  <text class="num" x="610" y="94">3</text>
+  <text class="h" x="632" y="94">Application root</text>
+  <text class="small" x="608" y="112">Kubernetes objects only</text>
+  <rect x="608" y="124" width="200" height="52" rx="6" fill="#3B9797"/>
+  <text class="h w" x="622" y="146">Namespace</text>
+  <text class="small w" x="622" y="163">one team, one quota</text>
+  <rect x="608" y="184" width="200" height="52" rx="6" fill="#3B9797"/>
+  <text class="h w" x="622" y="206">Service account</text>
+  <text class="small w" x="622" y="223">the federation subject</text>
+  <rect x="608" y="244" width="200" height="52" rx="6" fill="#16476A"/>
+  <text class="h w" x="622" y="266">Deployment and Service</text>
+  <text class="small w" x="622" y="283">image digest, no secret</text>
+  <rect x="608" y="304" width="200" height="44" rx="6" fill="#c4873b"/>
+  <text class="h" x="622" y="326">Workload identity</text>
+  <text class="small" x="622" y="341">annotated, not stored</text>
+
+  <line class="flow" x1="246" y1="250" x2="272" y2="250" marker-end="url(#az07-c-arrow)"/>
+  <line class="flow" x1="566" y1="250" x2="592" y2="250" marker-end="url(#az07-c-arrow)"/>
+
+  <rect x="18" y="386" width="804" height="44" rx="8" fill="#132440" fill-opacity="0.06" stroke="#132440"/>
+  <text class="h" x="34" y="408">The network root owns addresses, the cluster root owns the API, the application root owns objects</text>
+  <text class="small" x="34" y="423">Replace a create-time contract and you rebuild the cluster; the other two roots only need new outputs.</text>
+</svg></div>
+<h2 id="keep-registry-ownership-separate-from-image-builds">Keep Registry Ownership Separate from Image Builds</h2>
+<p><strong>The registry outlives every cluster.</strong> Images are pushed many times a day, while a cluster changes on a different schedule and may be rebuilt without losing a single artifact. Give the registry its own root and its own state file.</p>
+<p><strong>Builds belong to CI, not to the cluster root.</strong> A build identity with push rights on one registry produces the artifact; nothing in the cluster needs to know how it was produced. A server-side build also keeps a Docker daemon off the runner.</p>
+<p><strong>A tag is a label; a digest is the release.</strong> Tags are mutable by design, so two builds can share one name and a rollback can silently land on different bytes. Promote the digest and let the tag live in release notes and dashboards.</p>
+<p><strong>Immutability is enforced at promotion.</strong> Untagged-manifest retention and soft delete solve cleanup and recovery, not overwriting. The promotion job should refuse to republish an existing release tag and record the digest it approved.</p>
+<p><strong>Pull permission is one role assignment.</strong> Grant <code>AcrPull</code> to the kubelet identity and scope it to the registry rather than the subscription. Skip the admin account entirely: a registry password in a Secret is a credential that never rotates.</p>
+<p><strong>Premium is a network decision.</strong> Private link, a firewall with a deny default and geo-replication only exist above the lower tiers. On a private-endpoint design the cluster resolves the registry name through the private DNS zone, so registry and network roots must agree on that zone.</p>
+<p><strong>Replication does not move ownership.</strong> A geo-replica serves pulls closer to the cluster and survives a regional failure, while the repository, policy and lifecycle stay in one place. Treat replicas as copies of one registry, not as a second registry to administer. Terraform 1.17.1 with hashicorp/azurerm 5.13.0 is the pair this article was checked against; pin both rather than floating a range.</p>
+<div class="mermaid-container"><div class="mermaid-label">Keep Registry Ownership Separate from Image Builds</div><pre class="mermaid">
+%%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%
+flowchart TD
+    COMMIT["Commit and lockfile"] --> BUILD["CI build<br/>push with build identity"]
+    BUILD --> TAG{"Release tag<br/>already published?"}
+    TAG -->|"yes"| REJECT["Promotion refused<br/>published digest unchanged"]
+    TAG -->|"no"| DIGEST["Digest recorded<br/>sha256 of the image"]
+    DIGEST --> SCAN{"Scan result<br/>at promotion?"}
+    SCAN -->|"critical"| QUAR["Digest quarantined<br/>not deployed"]
+    SCAN -->|"clean"| DEPLOY["Deployment names<br/>image by digest"]
+    DEPLOY --> PULL{"Kubelet identity<br/>has AcrPull?"}
+    PULL -->|"no"| DENY["ImagePullBackOff<br/>no application log"]
+    PULL -->|"yes"| DNS{"Registry name resolves<br/>to the private endpoint?"}
+    DNS -->|"no"| TIMEOUT["Pull timeout<br/>name resolves to public edge"]
+    DNS -->|"yes"| RUN["Pod starts<br/>no registry secret"]
+    RUN -.->|"retention removed<br/>an older digest"| ROLL["Rollback cannot pull"]
+    classDef primary fill:#132440,color:#ffffff,stroke:#0b172b;
+    classDef secondary fill:#16476A,color:#ffffff,stroke:#0f314a;
+    classDef ok fill:#3B9797,color:#ffffff,stroke:#2a6f6f;
+    classDef danger fill:#BF092F,color:#ffffff,stroke:#7a0420;
+    classDef warn fill:#c4873b,color:#132440,stroke:#8a5a1f;
+    class COMMIT,DIGEST primary;
+    class BUILD,DEPLOY secondary;
+    class RUN ok;
+    class TAG,SCAN,PULL,DNS warn;
+    class REJECT,QUAR,DENY,TIMEOUT,ROLL danger;
+</pre></div>
+<h2 id="distinguish-cluster-kubelet-and-workload-identities">Distinguish Cluster, Kubelet and Workload Identities</h2>
+<p><strong>Three actors, three credentials, three blast radii.</strong> The control plane, the node agent and the application each authenticate to Azure separately. Most AKS permission incidents begin with treating them as one identity.</p>
+<p><strong>The cluster identity is ARM plumbing.</strong> AKS uses it to create the node resource group, load balancers, public IPs and disks. On a bring-your-own network it also needs rights on the subnet, and it needs nothing that resembles application data access.</p>
+<p><strong>The kubelet identity is node-wide.</strong> Every pod scheduled on a node can reach what that node identity can reach through the instance metadata endpoint. Restrict the <code>kubelet_identity</code> to registry pulls and disk attachment, and assume an unblocked pod can use all of it.</p>
+<p><strong>Workload identity is per service account.</strong> The cluster issues OIDC tokens, a federated credential trusts one subject, and the pod exchanges its projected token for an Entra token. No client secret is stored, and two teams in one cluster never share a credential.</p>
+<p><strong>The federation is a triple.</strong> Issuer, subject and audience must all match: the subject names the namespace and the service account, and a typo there fails the exchange with a message that rarely mentions the subject. The audience is the token exchange scope, not your API.</p>
+<p><strong>Grant on the target, not on the identity.</strong> A federated credential proves who the pod is; a role assignment decides what it may touch. Scope that assignment to the Key Vault, storage account or secret the workload actually reads.</p>
+<p><strong>One mechanism per cluster.</strong> Mixing the older pod-managed identity path with workload identity leaves two credential routes to debug and two ways to leak a token. Pick federation and remove the alternative.</p>
+<p><strong>Switch the issuer on at creation.</strong> Both <code>oidc_issuer_enabled</code> and <code>workload_identity_enabled</code> are cluster settings, and disabling them later invalidates every federated credential that trusts that issuer.</p>
+<div class="text-center my-4"><svg viewBox="0 0 840 430" width="100%" role="img" aria-labelledby="az07-id-title az07-id-desc" id="svg-az07-identities">
+  <title id="az07-id-title">Cluster, kubelet and workload identities have different scopes</title>
+  <desc id="az07-id-desc">Three lanes separate the actors. The cluster identity belongs to the AKS control plane and reaches the node resource group, load balancers and subnet rules. The kubelet identity belongs to the node agent and reaches the registry for pulls and the disk service for attachments. The workload identity belongs to one Kubernetes service account, trusted through a federated credential, and reaches a single Azure resource through one role assignment.</desc>
+  <rect x="0" y="0" width="840" height="430" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-az07-identities text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-az07-identities .cap {font-size:16px;font-weight:700}
+#svg-az07-identities .sub {font-size:12px;fill:#5a6e82}
+#svg-az07-identities .h {font-size:13px;font-weight:700}
+#svg-az07-identities .small {font-size:11px}
+#svg-az07-identities .w {fill:#ffffff}
+#svg-az07-identities .lane1 {fill:#132440;fill-opacity:0.04;stroke:#132440;stroke-dasharray:6 5}
+#svg-az07-identities .lane2 {fill:#16476A;fill-opacity:0.05;stroke:#16476A;stroke-dasharray:6 5}
+#svg-az07-identities .lane3 {fill:#3B9797;fill-opacity:0.07;stroke:#3B9797;stroke-dasharray:6 5}
+#svg-az07-identities .flow {fill:none;stroke:#5a6e82;stroke-width:1.5}
+  </style>
+  <defs>
+    <marker id="az07-id-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5a6e82"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="30">Three actors, three credentials, three blast radii</text>
+  <text class="sub" x="24" y="50">Workload identity exists so application permissions never sit on the node.</text>
+
+  <rect class="lane1" x="18" y="66" width="244" height="272" rx="8"/>
+  <text class="h" x="34" y="88">Cluster identity</text>
+  <text class="small" x="34" y="104">control plane only</text>
+  <rect x="32" y="116" width="216" height="56" rx="6" fill="#132440"/>
+  <text class="h w" x="46" y="140">AKS control plane</text>
+  <text class="small w" x="46" y="157">the managed API process</text>
+  <rect x="32" y="186" width="216" height="56" rx="6" fill="#16476A"/>
+  <text class="h w" x="46" y="210">cluster identity</text>
+  <text class="small w" x="46" y="227">system or user assigned</text>
+  <rect x="32" y="256" width="216" height="56" rx="6" fill="#3B9797"/>
+  <text class="h w" x="46" y="280">subnet and node RG</text>
+  <text class="small w" x="46" y="297">load balancers, disks</text>
+  <line class="flow" x1="140" y1="172" x2="140" y2="184" marker-end="url(#az07-id-arrow)"/>
+  <line class="flow" x1="140" y1="242" x2="140" y2="254" marker-end="url(#az07-id-arrow)"/>
+
+  <rect class="lane2" x="288" y="66" width="244" height="272" rx="8"/>
+  <text class="h" x="304" y="88">Kubelet identity</text>
+  <text class="small" x="304" y="104">every node, every pod</text>
+  <rect x="302" y="116" width="216" height="56" rx="6" fill="#132440"/>
+  <text class="h w" x="316" y="140">kubelet process</text>
+  <text class="small w" x="316" y="157">runs on every node</text>
+  <rect x="302" y="186" width="216" height="56" rx="6" fill="#16476A"/>
+  <text class="h w" x="316" y="210">kubelet identity</text>
+  <text class="small w" x="316" y="227">created by AKS or supplied</text>
+  <rect x="302" y="256" width="216" height="56" rx="6" fill="#3B9797"/>
+  <text class="h w" x="316" y="280">registry and disks</text>
+  <text class="small w" x="316" y="297">never application data</text>
+  <line class="flow" x1="410" y1="172" x2="410" y2="184" marker-end="url(#az07-id-arrow)"/>
+  <line class="flow" x1="410" y1="242" x2="410" y2="254" marker-end="url(#az07-id-arrow)"/>
+
+  <rect class="lane3" x="558" y="66" width="264" height="272" rx="8"/>
+  <text class="h" x="574" y="88">Workload identity</text>
+  <text class="small" x="574" y="104">one service account</text>
+  <rect x="572" y="116" width="236" height="56" rx="6" fill="#132440"/>
+  <text class="h w" x="586" y="140">service account</text>
+  <text class="small w" x="586" y="157">namespace-scoped subject</text>
+  <rect x="572" y="186" width="236" height="56" rx="6" fill="#16476A"/>
+  <text class="h w" x="586" y="210">federated credential</text>
+  <text class="small w" x="586" y="227">issuer, subject, audience</text>
+  <rect x="572" y="256" width="236" height="56" rx="6" fill="#3B9797"/>
+  <text class="h w" x="586" y="280">managed identity</text>
+  <text class="small w" x="586" y="297">one role on one target</text>
+  <line class="flow" x1="690" y1="172" x2="690" y2="184" marker-end="url(#az07-id-arrow)"/>
+  <line class="flow" x1="690" y1="242" x2="690" y2="254" marker-end="url(#az07-id-arrow)"/>
+
+  <rect x="18" y="352" width="804" height="64" rx="8" fill="#BF092F" fill-opacity="0.10" stroke="#BF092F"/>
+  <text class="h" x="34" y="376">The node identity is reachable from every pod on that node</text>
+  <text class="small" x="34" y="395">Through the instance metadata endpoint, an unblocked pod inherits the kubelet identity. Keep application grants off it.</text>
+</svg></div>
+<h2 id="stage-kubernetes-provider-operations-after-api-readiness">Stage Kubernetes Provider Operations After API Readiness</h2>
+<p><strong>The Kubernetes provider is a client, and clients connect at plan time.</strong> It is not a resource in the graph, so no dependency edge makes it wait for a cluster. If the API server is unreachable when the plan starts, the run ends before a diff exists.</p>
+<p><strong>Split infrastructure from workload.</strong> One root owns the VNet attachment, cluster, node pools, add-ons and identity plumbing. A second root owns the provider configuration, the namespace, service accounts, workloads and services, and reads the endpoint from published outputs.</p>
+<p><strong>Keep credentials short-lived.</strong> Static cluster credentials sit in state, and the token-based ones expire in the middle of a long apply, which is exactly the wrong combination for a pipeline. An <code>exec</code> credential that fetches a token when it is used is the durable choice, and it leaves nothing sensitive behind.</p>
+<p><strong>Reachability is a design input, not an error message.</strong> A private endpoint means the runner runs inside the VNet or a connected network; a public endpoint with authorized ranges means the runner's egress address is on the list. A laptop plan fails at provider configuration before it can show you anything useful.</p>
+<p><strong>Readiness has three gates.</strong> The cluster must report a succeeded provisioning state, the API must answer its readiness endpoint, and the nodes plus system add-ons must be ready before a manifest is planned. A custom resource installed by an add-on needs its CRD to exist first.</p>
+<p><strong>Put the gate in the pipeline, between the two roots.</strong> Apply infrastructure, publish outputs, probe readiness, then plan the workload root. Terraform orders resources inside a state, not across a hand-off between two runs.</p>
+<p><strong>Give the deploy identity only namespace rights.</strong> The workload pipeline needs to create and update the objects it owns, not to administer nodes or policy. Cluster-admin in a pipeline is a permanent grant for a temporary job.</p>
+<div class="text-center my-4"><svg viewBox="0 0 840 440" width="100%" role="img" aria-labelledby="az07-stage-title az07-stage-desc" id="svg-az07-stage">
+  <title id="az07-stage-title">One root fails at provider configuration while two roots pass through a readiness gate</title>
+  <desc id="az07-stage-desc">The left panel shows a single root where Terraform plans the Kubernetes provider and the cluster in the same state, so the provider tries to connect to an endpoint that does not exist and the run aborts. The right panel shows the infrastructure root applied first, its host, certificate and issuer outputs published, a readiness gate that probes the API and nodes, and only then the workload root planned and applied.</desc>
+  <rect x="0" y="0" width="840" height="440" rx="10" fill="#f8f9fa"/>
+  <style>
+#svg-az07-stage text {fill:#132440;font-family:'DM Sans',sans-serif;font-size:12px}
+#svg-az07-stage .cap {font-size:16px;font-weight:700}
+#svg-az07-stage .sub {font-size:12px;fill:#5a6e82}
+#svg-az07-stage .h {font-size:13px;font-weight:700}
+#svg-az07-stage .small {font-size:11px}
+#svg-az07-stage .w {fill:#ffffff}
+#svg-az07-stage .bad {fill:#BF092F;fill-opacity:0.05;stroke:#BF092F;stroke-dasharray:6 5}
+#svg-az07-stage .good {fill:#3B9797;fill-opacity:0.06;stroke:#3B9797;stroke-dasharray:6 5}
+#svg-az07-stage .flow {fill:none;stroke:#5a6e82;stroke-width:1.5}
+  </style>
+  <defs>
+    <marker id="az07-stage-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5a6e82"/>
+    </marker>
+  </defs>
+
+  <text class="cap" x="24" y="30">The plan fails before the graph, so stage the hand-off</text>
+  <text class="sub" x="24" y="50">Provider configuration runs during plan and cannot depend on a cluster the same run creates.</text>
+
+  <rect class="bad" x="18" y="70" width="380" height="296" rx="8"/>
+  <text class="h" x="34" y="94">One root</text>
+  <text class="small" x="34" y="110">provider and cluster in the same state</text>
+  <rect x="34" y="122" width="348" height="52" rx="6" fill="#16476A"/>
+  <text class="h w" x="48" y="144">terraform plan</text>
+  <text class="small w" x="48" y="161">provider starts, reads kube config</text>
+  <rect x="34" y="182" width="348" height="52" rx="6" fill="#BF092F"/>
+  <text class="h w" x="48" y="204">API server unreachable</text>
+  <text class="small w" x="48" y="221">the endpoint does not exist yet</text>
+  <rect x="34" y="242" width="348" height="52" rx="6" fill="#5a6e82"/>
+  <text class="h w" x="48" y="264">run aborts</text>
+  <text class="small w" x="48" y="281">no diff, no useful error</text>
+  <rect x="34" y="302" width="348" height="48" rx="6" fill="#c4873b"/>
+  <text class="h" x="48" y="324">depends_on cannot help</text>
+  <text class="small" x="48" y="339">the client is not a graph node</text>
+
+  <rect class="good" x="442" y="70" width="380" height="296" rx="8"/>
+  <text class="h" x="458" y="94">Two roots</text>
+  <text class="small" x="458" y="110">a pipeline step between them</text>
+  <rect x="458" y="122" width="348" height="48" rx="6" fill="#132440"/>
+  <text class="h w" x="472" y="144">apply infrastructure root</text>
+  <text class="small w" x="472" y="161">publishes host, CA and issuer</text>
+  <rect x="458" y="178" width="348" height="48" rx="6" fill="#3B9797"/>
+  <text class="h w" x="472" y="200">readiness gate</text>
+  <text class="small w" x="472" y="217">readiness endpoint, nodes Ready</text>
+  <rect x="458" y="234" width="348" height="48" rx="6" fill="#16476A"/>
+  <text class="h w" x="472" y="256">apply workload root</text>
+  <text class="small w" x="472" y="273">namespace, account, deployment</text>
+  <rect x="458" y="290" width="348" height="48" rx="6" fill="#3B9797"/>
+  <text class="h w" x="472" y="312">objects reconciled</text>
+  <text class="small w" x="472" y="329">one digest, one identity</text>
+  <line class="flow" x1="632" y1="170" x2="632" y2="176" marker-end="url(#az07-stage-arrow)"/>
+  <line class="flow" x1="632" y1="226" x2="632" y2="232" marker-end="url(#az07-stage-arrow)"/>
+  <line class="flow" x1="632" y1="282" x2="632" y2="288" marker-end="url(#az07-stage-arrow)"/>
+
+  <rect x="18" y="382" width="804" height="46" rx="8" fill="#132440" fill-opacity="0.06" stroke="#132440"/>
+  <text class="h" x="34" y="404">The hand-off is a pipeline step, not a Terraform dependency</text>
+  <text class="small" x="34" y="420">Apply, publish, probe, then plan. Anything else plans against an API that is not there yet.</text>
+</svg></div>
+<h2 id="verify-one-workload-and-respect-teardown-order">Verify One Workload and Respect Teardown Order</h2>
+<p><strong>Verify one workload, not a platform.</strong> One namespace, one deployment, one service and one identity prove registry pull, scheduling, token exchange and log delivery. Ingress, autoscaling and a service mesh come after the straight line works.</p>
+<p><strong>Break the two paths separately.</strong> Remove the registry permission to prove the pull path, then remove a role assignment to prove the identity path. A single test that fails tells you nothing about which boundary broke.</p>
+<p><strong>Teardown follows the graph you created.</strong> Workload objects go first, then the node pools, the cluster, the registry and finally the network pieces. Reversing that order strands cloud objects that no Terraform resource owns.</p>
+<p><strong>Some objects are created by controllers.</strong> A Service of type <code>LoadBalancer</code> makes the cloud provider create a load balancer and public IP in the node resource group. Delete the Service and wait for those objects to disappear; delete the cluster first and they can outlive it.</p>
+<p><strong>The resource group is a useful audit gate.</strong> A resource group that still contains a cloud-created load balancer, disk or network interface will refuse deletion while the safety check is enabled. That refusal is the audit working, not a bug to route around.</p>
+<div class="experiment-card"><div class="experiment-meta"><span class="badge bg-teal"><i class="fas fa-flask me-1"></i>Lab</span></div><h4>Verify One Workload and Respect Teardown Order</h4><p><strong>Execution status: design-only.</strong> These steps are a lab plan; no live subscription output is recorded here, and every identifier is written as a token rather than a real value.</p>
+<p><strong>Prerequisites.</strong> Terraform 1.17.1, azurerm 5.13.0 and kubernetes 3.5.0, one sandbox subscription, a VNet with a pod subnet and a private DNS zone for the registry, permission to push one image, and permission to create role assignments. Use a digest you pushed yourself; nothing here depends on a public image.</p>
+<div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Boundary</th><th>Owner root</th><th>Proof it holds</th></tr></thead><tbody><tr><td>registry and digest</td><td>registry root</td><td>the deployment names a digest that exists in the repository</td></tr><tr><td>kubelet pull</td><td>cluster root</td><td>the pod reaches Running with no image pull error</td></tr><tr><td>workload token</td><td>workload root</td><td>one permitted call succeeds, one unrelated call is denied</td></tr><tr><td>namespaced objects</td><td>workload root</td><td>destroy removes the Service before the cluster exists to be deleted</td></tr></tbody></table></div>
+<ol><li>Create the registry with its network default set to deny, connect it to the private endpoint from the network root, push one image through the build identity, and record the digest. Confirm the cluster root plans no registry change.</li><li>Apply the cluster root with the OIDC issuer and workload identity enabled, the chosen endpoint exposure, one system pool and one bounded user pool.</li><li>Read back the API host, certificate authority and issuer. Authenticate as the deploy identity and confirm it cannot list nodes outside its namespace.</li><li>Run the readiness probe until the API answers and every node reports Ready. Do not plan the workload root before this passes.</li><li>Apply the workload root: namespace, annotated service account, deployment by digest, and a ClusterIP service.</li><li>Exec into the pod and call one Azure resource the role assignment allows, then one it does not.</li><li>Scale the deployment to zero and confirm the ClusterIP service created no load balancer. In a branch, add a LoadBalancer service and watch the object appear in the node resource group.</li><li>Destroy the workload root and confirm the Service and its cloud objects are gone before destroying the cluster root.</li></ol>
+<p><strong>Expected observation.</strong> Each step moves one boundary. The identity test changes what the pod may call without touching the image, the pull test changes registry access without touching the role assignment, and the workload destroy removes Kubernetes objects before the cluster that hosts them.</p>
+<p><strong>Failure checks.</strong> The lab fails if the pod can call an API its identity does not grant, if a load balancer or public IP survives the workload destroy, if the cluster destroy leaves disks or network interfaces behind, or if a second private DNS record set appears for the registry.</p>
+<p><strong>Cleanup order.</strong> Workload objects, then Services of type LoadBalancer, then persistent volume claims, then node pools, then the cluster, then registry images and the repository, then the private endpoint and DNS records. Check the load balancer, disk and network interface views after each stage rather than only at the end, and give the controller time to finish before deciding an object is stranded.</p>
+<p><strong>Evidence to keep.</strong> The approved digest, the service account and federated subject, one permitted and one denied API result, the pull failure message, and the cleanup audit with the time each residual object disappeared.</p></div>
+<div class="series-next"><h4><i class="fas fa-arrow-right me-2"></i>Next in the Series</h4><p>In <a href="azure-key-vault-identity-secret-lifecycle.html"><strong>Key Vault and Managed Identity: Permissions, Secret Persistence and Recovery</strong></a>, we'll explore Separate secure storage, caller authorization and Terraform artifact exposure.</p></div>
+<div class="related-posts"><h3><i class="fas fa-book-reader me-2"></i>Continue the Series</h3><div class="related-post-item"><h5 class="mb-2">Azure Networking: VNets, NSGs, Routes and Private Endpoint DNS</h5><p class="text-muted small mb-2">Trace private service reachability through address spaces, routing, access rules and name resolution</p><a href="azure-vnet-private-endpoint-dns.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div><div class="related-post-item"><h5 class="mb-2">Azure Provider: Tenants, Subscriptions, Registration and Identity</h5><p class="text-muted small mb-2">Separate AzureRM provisioning, Entra identity and Azure Resource Manager API ownership</p><a href="azure-provider-subscriptions-identity.html">Read Article <i class="fas fa-arrow-right ms-1"></i></a></div></div>
+<!-- Series Previous/Next Navigation --><div class="series-nav"><a href="azure-functions-app-service-event-delivery.html" class="series-nav-item prev"><span class="nav-label"><i class="fas fa-arrow-left me-1"></i>Previous</span><span class="nav-title">Azure Applications: Functions, App Service, APIs and Event Wiring</span></a><a href="azure-key-vault-identity-secret-lifecycle.html" class="series-nav-item next"><span class="nav-label">Next <i class="fas fa-arrow-right ms-1"></i></span><span class="nav-title">Key Vault and Managed Identity: Permissions, Secret Persistence and Recovery</span></a></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="social-media">
+        <div class="footer-v2-wrapper">
+            <div class="footer-bar">
+                <div class="fc-left">
+                    <div class="fc-brand-group">
+                        <div class="fc-brand-stack"><span></span><span></span><span></span></div>
+                        <span class="fc-brand-name">Wasil Zafar</span>
+                    </div>
+                    <span class="fc-tagline">Consultant &amp; Cloud Architect</span>
+                </div>
+                <div class="fc-center">
+                    <a href="/">Home</a>
+                    <a href="/disclaimer.html">Disclaimer</a>
+                    <a href="/privacy-policy.html">Privacy</a>
+                    <a href="/pages/contact.html">Contact</a>
+                </div>
+                <div class="fc-right">
+                    <a href="https://www.facebook.com/wasil.zafar/" target="_blank" title="Facebook"><i class="fab fa-facebook-f"></i></a>
+                    <a href="https://twitter.com/wasilzafar" target="_blank" title="Twitter"><i class="fab fa-twitter"></i></a>
+                    <a href="https://www.linkedin.com/in/wasilzafar" target="_blank" title="LinkedIn"><i class="fab fa-linkedin-in"></i></a>
+                    <a href="https://www.youtube.com/@wasilzafar" target="_blank" title="YouTube"><i class="fab fa-youtube"></i></a>
+                    <a href="https://www.instagram.com/itswzee/" target="_blank" title="Instagram"><i class="fab fa-instagram"></i></a>
+                    <a href="https://in.pinterest.com/wasilz/" target="_blank" title="Pinterest"><i class="fab fa-pinterest-p"></i></a>
+                    <a href="mailto:wasil.zafar@gmail.com" title="Email"><i class="fas fa-envelope"></i></a>
+                    <a href="/feed.xml" target="_blank" title="RSS Feed"><i class="fas fa-rss"></i></a>
+                </div>
+            </div>
+            <div class="footer-sub">
+                <span><i class="fas fa-camera me-1"></i>Images from <a href="https://www.pexels.com/" target="_blank">Pexels</a> &amp; <a href="https://pixabay.com/" target="_blank">Pixabay</a> · <i class="fas fa-icons ms-1 me-1"></i>Icons from <a href="https://www.flaticon.com/" target="_blank">Flaticon</a> &amp; <a href="https://fontawesome.com/" target="_blank">Font Awesome</a></span>
+                <a href="https://buymeacoffee.com/itswzee" target="_blank" class="fc-coffee">&#9749; Keep me caffeinated</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Scroll-to-Top Button (HTML only - JS is in main.js) -->
+    <button id="scrollToTop" class="scroll-to-top" title="Back to Top">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+    <!-- Category Indicator (HTML only - JS is in main.js) -->
+    <div id="categoryIndicator" class="category-indicator"></div>
+
+    <!-- Cookie Consent JS -->
+    <script src="../../../js/cookie-consent.js"></script>
+
+    <!-- Main JS (handles scroll-to-top, category indicator, side-nav TOC, Prism theme switcher, mermaid init) -->
+    <script src="../../../js/main.js"></script>
+
+    <!-- Fuse.js Search Library -->
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <script src="../../../js/search.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script src="../../../js/path-progress.js"></script>
+    <script src="../../../js/quiz-widget.js"></script>
+
+</body>
+</html>

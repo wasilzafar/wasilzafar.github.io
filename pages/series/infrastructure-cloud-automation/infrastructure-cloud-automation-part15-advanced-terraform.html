@@ -14,7 +14,7 @@
     <meta property="og:description" content="Master advanced Terraform patterns — workspaces, complex modules, Terragrunt, remote backends, multi-region deployments, dynamic blocks, custom providers, and enterprise-scale infrastructure patterns." />
     <meta property="og:type" content="article" />
     <meta property="article:published_time" content="2026-05-14" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-11-18" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
     <meta property="og:url" content="https://www.wasilzafar.com/pages/series/infrastructure-cloud-automation/infrastructure-cloud-automation-part15-advanced-terraform.html" />
@@ -71,7 +71,7 @@
                 <h1 class="display-4 fw-bold mb-3">Part 15: Advanced Terraform Patterns</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>May 14, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated November 18, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>55 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -232,7 +232,7 @@ resource "aws_db_instance" "main" {
 
                         <h3>When Workspaces Work (and When They Don't)</h3>
 
-                        <table class="table table-bordered">
+                        <div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift">
                             <thead>
                                 <tr>
                                     <th>Aspect</th>
@@ -272,9 +272,9 @@ resource "aws_db_instance" "main" {
                                     <td>File path makes environment obvious</td>
                                 </tr>
                             </tbody>
-                        </table>
+                        </table></div>
 
-                        <div class="highlight-box highlight-crimson">
+                        <div class="highlight-box crimson">
                             <i class="fas fa-exclamation-triangle me-2"></i>
                             <strong>Warning:</strong> The most dangerous workspace anti-pattern is forgetting which workspace you are in. Running <code>terraform destroy</code> in production because you thought you were in dev is a career-defining moment. Always verify with <code>terraform workspace show</code> before destructive operations, and implement CI/CD that selects workspaces automatically.
                         </div>
@@ -399,7 +399,7 @@ terraform test -filter=tests/vpc.tftest.hcl</code></pre>
 
                         <h3 id="module-design">Module Design Patterns</h3>
 
-                        <table class="table table-bordered">
+                        <div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift">
                             <thead>
                                 <tr>
                                     <th>Pattern</th>
@@ -434,9 +434,9 @@ terraform test -filter=tests/vpc.tftest.hcl</code></pre>
                                     <td>Team-owned service with clear boundaries</td>
                                 </tr>
                             </tbody>
-                        </table>
+                        </table></div>
 
-                        <div class="highlight-box highlight-navy">
+                        <div class="highlight-box navy">
                             <i class="fas fa-info-circle me-2"></i>
                             <strong>The Diamond Problem:</strong> When Module A and Module B both depend on Module C (e.g., both create security groups in the same VPC), you get conflicting resource creation. Solve this by extracting shared resources to a higher level and passing references <em>down</em> as input variables rather than letting each module create its own.
                         </div>
@@ -462,7 +462,7 @@ remote_state {
     key            = "${path_relative_to_include()}/terraform.tfstate"
     region         = "us-east-1"
     encrypt        = true
-    dynamodb_table = "terraform-locks"
+    use_lockfile = true
   }
 }
 
@@ -482,6 +482,8 @@ provider "aws" {
 }
 EOF
 }</code></pre>
+
+                        <p>Terraform's S3 backend can use S3-native locking with <code>use_lockfile = true</code>. The deployment identity needs read, write, and delete permissions for the state object's companion <code>.tflock</code> object. DynamoDB locking is deprecated, but can be retained temporarily alongside S3 locking during migration.</p>
 
                         <h3>Multi-Environment Directory Structure</h3>
 
@@ -550,7 +552,7 @@ inputs = {
   cluster_name    = "eks-${local.environment}-${local.region}"
   vpc_id          = dependency.vpc.outputs.vpc_id
   subnet_ids      = dependency.vpc.outputs.private_subnets
-  cluster_version = "1.29"
+  cluster_version = "1.35"
   node_groups = {
     default = {
       instance_types = local.environment == "prod" ? ["m5.xlarge"] : ["t3.medium"]
@@ -563,19 +565,21 @@ inputs = {
 
 <pre><code class="language-bash"># Apply all modules in correct dependency order
 cd infrastructure/dev/us-east-1
-terragrunt run-all apply
+terragrunt run --all apply
 
 # Plan all modules with dependency graph
-terragrunt run-all plan
+terragrunt run --all plan
 
 # Destroy in reverse dependency order
-terragrunt run-all destroy
+terragrunt run --all destroy
 
 # Apply only specific module and its dependencies
-cd infrastructure/dev/us-east-1/eks
-terragrunt apply  # Automatically applies vpc first if needed</code></pre>
+cd infrastructure/dev/us-east-1
+terragrunt run --graph apply  # Applies this unit's dependency graph</code></pre>
 
-                        <table class="table table-bordered">
+                        <p>A <code>dependency</code> block exposes outputs and contributes an edge to Terragrunt's run queue; a single-unit <code>terragrunt apply</code> does not deploy a missing dependency automatically. Use <code>terragrunt run --all apply</code> for the whole stack or <code>terragrunt run --graph apply</code> for the current unit's dependency graph.</p>
+
+                        <div class="table-responsive pen-white-f"><table class="article-table pen-table pen-cell-lift">
                             <thead>
                                 <tr>
                                     <th>Feature</th>
@@ -602,7 +606,7 @@ terragrunt apply  # Automatically applies vpc first if needed</code></pre>
                                 <tr>
                                     <td><strong>Multi-module operations</strong></td>
                                     <td>Manual scripts or Makefiles</td>
-                                    <td>Built-in run-all with parallelism</td>
+                                    <td>Built-in <code>run --all</code> with dependency-aware ordering and parallelism</td>
                                 </tr>
                                 <tr>
                                     <td><strong>Environment differences</strong></td>
@@ -615,7 +619,7 @@ terragrunt apply  # Automatically applies vpc first if needed</code></pre>
                                     <td>HCL + Terragrunt-specific concepts</td>
                                 </tr>
                             </tbody>
-                        </table>
+                        </table></div>
 
                         <!-- ============================================================ -->
                         <!-- SECTION 5: STATE MANAGEMENT ADVANCED -->
@@ -900,7 +904,7 @@ resource "aws_ecs_service" "services" {
 
                         <h3>Count vs for_each Decision Guide</h3>
 
-                        <table class="table table-bordered">
+                        <div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift">
                             <thead>
                                 <tr>
                                     <th>Criteria</th>
@@ -935,7 +939,7 @@ resource "aws_ecs_service" "services" {
                                     <td>Collection of distinct items</td>
                                 </tr>
                             </tbody>
-                        </table>
+                        </table></div>
 
                         <h3 id="lifecycle">Lifecycle Rules</h3>
 
@@ -1120,7 +1124,7 @@ resource "aws_route53_record" "app" {
 
                         <h3 id="global-regional">Global vs Regional Resources</h3>
 
-                        <table class="table table-bordered">
+                        <div class="table-responsive pen-white-e"><table class="article-table pen-table pen-cell-lift">
                             <thead>
                                 <tr>
                                     <th>Global (Deploy Once)</th>
@@ -1155,7 +1159,7 @@ resource "aws_route53_record" "app" {
                                     <td>KMS Multi-Region Keys</td>
                                 </tr>
                             </tbody>
-                        </table>
+                        </table></div>
 
                         <!-- ============================================================ -->
                         <!-- SECTION 8: CUSTOM & COMMUNITY PROVIDERS -->
@@ -1193,7 +1197,7 @@ terraform {
   }
 }</code></pre>
 
-                        <table class="table table-bordered">
+                        <div class="table-responsive pen-white-d"><table class="article-table pen-table pen-cell-lift">
                             <thead>
                                 <tr>
                                     <th>Provider Tier</th>
@@ -1228,9 +1232,9 @@ terraform {
                                     <td>You own it &mdash; full control and responsibility</td>
                                 </tr>
                             </tbody>
-                        </table>
+                        </table></div>
 
-                        <div class="highlight-box highlight-navy">
+                        <div class="highlight-box navy">
                             <i class="fas fa-info-circle me-2"></i>
                             <strong>When to Build a Custom Provider:</strong> Consider a custom provider when you have an internal service with a REST API that multiple teams need to configure declaratively, when manual console clicks are causing drift, or when you need Terraform's plan/apply lifecycle for a system that has no existing provider. For one-off integrations, a <code>null_resource</code> with <code>local-exec</code> provisioner may suffice.
                         </div>
@@ -1403,7 +1407,7 @@ resource "tfe_policy_set" "production_policies" {
   ]
 }</code></pre>
 
-                        <div class="highlight-box highlight-crimson">
+                        <div class="highlight-box crimson">
                             <i class="fas fa-exclamation-triangle me-2"></i>
                             <strong>Enterprise Anti-Pattern:</strong> Do not give every team their own copy of infrastructure code. Instead, create shared modules with clear interfaces that teams consume via the private registry. The platform team owns the modules; application teams own the <em>composition</em> &mdash; which modules to use and what values to pass.
                         </div>
@@ -1453,7 +1457,7 @@ unset TF_LOG</code></pre>
 
                         <h3>Common Errors and Solutions</h3>
 
-                        <table class="table table-bordered">
+                        <div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift">
                             <thead>
                                 <tr>
                                     <th>Error</th>
@@ -1493,7 +1497,7 @@ unset TF_LOG</code></pre>
                                     <td>Upgrade Terraform to match or higher version</td>
                                 </tr>
                             </tbody>
-                        </table>
+                        </table></div>
 
 <pre><code class="language-bash"># Force-unlock a stuck state lock
 terraform force-unlock 12345678-abcd-efgh-ijkl-123456789012
@@ -1554,7 +1558,7 @@ terraform {
     bucket         = "my-terraform-state"
     key            = "app/terraform.tfstate"
     region         = "us-east-1"
-    dynamodb_table = "terraform-locks"
+    use_lockfile  = true
     # Workspaces automatically prefix the key
   }
 }</code></pre>
@@ -1640,11 +1644,11 @@ run "nat_gateway_conditional" {
                                 <h5>Set Up Terragrunt for Multi-Environment</h5>
                                 <p>Create a complete Terragrunt directory structure that manages VPC and EKS across dev, staging, and production:</p>
                                 <ol>
-                                    <li>Create the root <code>terragrunt.hcl</code> with remote state generation (S3 + DynamoDB)</li>
+                                    <li>Create the root <code>terragrunt.hcl</code> with remote state generation (S3-native locking via <code>use_lockfile = true</code>)</li>
                                     <li>Create <code>_envcommon/vpc.hcl</code> and <code>_envcommon/eks.hcl</code> with shared module configs</li>
                                     <li>Create <code>env.hcl</code> files for dev, staging, and prod with environment-specific values</li>
                                     <li>Wire up EKS's <code>dependency</code> block to reference VPC outputs</li>
-                                    <li>Run <code>terragrunt run-all plan</code> from the dev directory and verify dependency ordering</li>
+                                    <li>Run <code>terragrunt run --all plan</code> from the dev directory and verify dependency ordering</li>
                                 </ol>
 <pre><code class="language-hcl"># Exercise: Complete the Terragrunt configuration
 # infrastructure/_envcommon/eks.hcl
@@ -1660,7 +1664,7 @@ locals {
 
 inputs = {
   cluster_name    = "eks-${local.env}"
-  cluster_version = "1.29"
+  cluster_version = "1.35"
   # Add environment-specific node group configuration
   node_groups = {
     default = {
