@@ -575,35 +575,48 @@ resource "aws_wafv2_web_acl" "api_waf" {
 
                     <h2 id="rate-limiting"><i class="fas fa-tachometer-alt me-2 text-teal"></i>Gateway Rate Limiting</h2>
 
-<pre><code class="language-javascript">const rateLimit = require('express-rate-limit');
-const RedisStore = require('rate-limit-redis');
+<pre><code class="language-javascript">const { rateLimit } = require('express-rate-limit');
+const { RedisStore } = require('rate-limit-redis');
 const Redis = require('ioredis');
 
 const redis = new Redis(process.env.REDIS_URL);
+const limitersByTier = new Map();
 
 // Tiered rate limiting
 const rateLimitByTier = (tier) => {
   const limits = {
     free: { windowMs: 60000, max: 60 },     // 60/min
-    pro: { windowMs: 60000, max: 600 },     // 600/min  
+    pro: { windowMs: 60000, max: 600 },     // 600/min
     enterprise: { windowMs: 60000, max: 6000 } // 6000/min
   };
-  
-  return rateLimit({
-    store: new RedisStore({ client: redis }),
-    windowMs: limits[tier].windowMs,
-    max: limits[tier].max,
+  const selectedTier = limits[tier] ? tier : 'free';
+
+  if (limitersByTier.has(selectedTier)) {
+    return limitersByTier.get(selectedTier);
+  }
+
+  const limiter = rateLimit({
+    store: new RedisStore({
+      sendCommand: (command, ...args) =>
+        redis.call(command, ...args)
+    }),
+    windowMs: limits[selectedTier].windowMs,
+    limit: limits[selectedTier].max,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
     keyGenerator: (req) => req.apiKey?.clientId || req.ip,
     handler: (req, res) => {
       res.status(429).json({
         type: 'https://api.example.com/errors/rate-limit',
         title: 'Rate Limit Exceeded',
         status: 429,
-        detail: `You have exceeded ${limits[tier].max} requests per minute`
+        detail: `You have exceeded ${limits[selectedTier].max} requests per minute`
       });
-    },
-    headers: true // Send RateLimit-* headers
+    }
   });
+
+  limitersByTier.set(selectedTier, limiter);
+  return limiter;
 };
 
 // Apply based on API key tier
@@ -611,6 +624,8 @@ app.use('/api/*', (req, res, next) => {
   const tier = req.apiKey?.tier || 'free';
   rateLimitByTier(tier)(req, res, next);
 });</code></pre>
+
+                    <p>Modern Redis-backed rate limiting uses the named <code>RedisStore</code> export with a <code>sendCommand</code> adapter for the selected Redis client. Use <code>standardHeaders</code> for current rate-limit headers, disable the legacy headers, and cache limiter instances per tier rather than constructing one for every request.</p>
 
                     <h2 id="secrets"><i class="fas fa-user-secret me-2 text-teal"></i>Secrets Management</h2>
 
@@ -662,11 +677,14 @@ app.use(helmet({
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", 'data:', 'https:'],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"]
     }
   },
-  hsts: { maxAge: 31536000, includeSubDomains: true },
-  noSniff: true,
-  xssFilter: true,
+  hsts: {
+    maxAge: 31536000,
+    includeSubDomains: true
+  },
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 
@@ -679,6 +697,8 @@ app.use(cors({
   credentials: true,
   maxAge: 86400
 }));</code></pre>
+
+                    <p>Helmet provides modern security headers, including CSP, HSTS, and content-type protection. Do not rely on legacy browser XSS filters. Prevent XSS with contextual output encoding, safe DOM APIs, careful input handling, and an appropriately tested Content Security Policy.</p>
 
                     <h3 id="exercises">Practice Exercises</h3>
 

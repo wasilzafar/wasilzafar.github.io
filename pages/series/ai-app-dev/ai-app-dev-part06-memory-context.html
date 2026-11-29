@@ -665,8 +665,12 @@ for name, desc in entity_store.items():
 
                     <p>While in-memory stores work for prototyping, production applications need durable memory that survives restarts. Redis is a popular choice for long-term memory storage because it combines key-value simplicity with features like TTL expiry (automatically forgetting stale memories), sorted sets for temporal ordering, and sub-millisecond latency. The following implementation wraps Redis with a semantic layer that stores user memories, retrieves them by recency, and builds user profiles from accumulated interactions.</p>
 
+                    <p>Persistent memories should use timezone-aware UTC timestamps. Redis key expiration is an inactivity safeguard for the collection; it does not assign a separate expiration time to each memory, so the implementation also removes records older than the retention window explicitly. If strict deletion deadlines are required, run this cleanup independently on a schedule rather than relying only on user reads or writes.</p>
+
                     <pre><code class="language-python"># pip install redis
 import json
+import time
+import uuid
 import redis
 from datetime import datetime, timezone
 from typing import List, Dict, Optional
@@ -687,14 +691,21 @@ class RedisLongTermMemory:
     ):
         """Save a memory with metadata and TTL."""
         memory = {
+            "id": str(uuid.uuid4()),
             "content": content,
             "type": memory_type,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "metadata": metadata or {},
         }
         key = f"memory:{user_id}:{memory_type}"
-        self.redis.rpush(key, json.dumps(memory))
-        self.redis.expire(key, self.ttl_days * 86400)
+        now = time.time()
+        retention = self.ttl_days * 86400
+        with self.redis.pipeline(transaction=True) as pipe:
+            pipe.zadd(key, {json.dumps(memory): now})
+            pipe.zremrangebyscore(key, "-inf", now - retention)
+            # This key TTL is an inactivity safeguard, not per-memory retention.
+            pipe.expire(key, retention)
+            pipe.execute()
 
     def get_memories(
         self,
@@ -703,8 +714,16 @@ class RedisLongTermMemory:
         limit: int = 20
     ) -> List[Dict]:
         """Retrieve recent memories of a specific type."""
+        if limit <= 0:
+            return []
+
         key = f"memory:{user_id}:{memory_type}"
-        raw = self.redis.lrange(key, -limit, -1)
+        now = time.time()
+        retention = self.ttl_days * 86400
+        with self.redis.pipeline(transaction=True) as pipe:
+            pipe.zremrangebyscore(key, "-inf", now - retention)
+            pipe.zrevrange(key, 0, limit - 1)
+            _, raw = pipe.execute()
         return [json.loads(m) for m in raw]
 
     def get_user_profile(self, user_id: str) -> Dict:
@@ -850,6 +869,8 @@ class TieredMemorySystem:
 
                     <p>Every LLM call has a finite context window, and filling it intelligently is one of the most impactful optimizations in AI application design. A <strong>context assembler</strong> allocates token budgets across competing priorities — system prompt, conversation history, retrieved documents, and tool results — ensuring high-priority content always fits while lower-priority content is gracefully truncated. This priority-based approach prevents the common failure mode where verbose retrieval results crowd out essential conversation context.</p>
 
+                    <p>Local tokenization provides an estimate rather than a provider guarantee. Actual usage depends on model-specific message framing, tool definitions, multimodal inputs, and serialization. Measure the actual system prompt and user query, reserve framing overhead and output space, and validate the final request against the provider's context limit before submission.</p>
+
                     <pre><code class="language-python">from dataclasses import dataclass, field
 from typing import List, Optional
 import tiktoken
@@ -858,19 +879,25 @@ import tiktoken
 class ContextBudget:
     """Define token budgets for each context component."""
     total_limit: int = 128000        # Model context window
-    system_prompt: int = 2000        # System instructions
-    user_query: int = 1000           # Current user input
     conversation_history: int = 4000  # Recent conversation
     retrieved_documents: int = 8000   # RAG context
     tool_results: int = 2000         # Tool call outputs
     output_reserved: int = 4000      # Reserved for generation
+    overhead_reserved: int = 512      # Message/tool framing estimate
 
-    @property
-    def available_for_context(self) -> int:
-        """Calculate available tokens after fixed allocations."""
-        fixed = (self.system_prompt + self.user_query +
-                 self.output_reserved)
-        return self.total_limit - fixed
+    def available_for_context(
+        self,
+        system_tokens: int,
+        query_tokens: int,
+    ) -> int:
+        """Calculate remaining space from the actual prompt and query."""
+        fixed_tokens = (
+            system_tokens
+            + query_tokens
+            + self.output_reserved
+            + self.overhead_reserved
+        )
+        return max(0, self.total_limit - fixed_tokens)
 
 class ContextAssembler:
     """Assemble optimal context within token budget."""
@@ -882,6 +909,15 @@ class ContextAssembler:
     def count_tokens(self, text: str) -> int:
         return len(self.encoder.encode(text))
 
+    def count_message_tokens(self, message: dict) -> int:
+        """Estimate a chat message, including role and framing overhead."""
+        role_tokens = self.count_tokens(str(message.get("role", "")))
+        content = message.get("content", "")
+        content_tokens = self.count_tokens(
+            content if isinstance(content, str) else str(content)
+        )
+        return role_tokens + content_tokens + 4
+
     def assemble(
         self,
         system_prompt: str,
@@ -892,46 +928,63 @@ class ContextAssembler:
     ) -> dict:
         """Assemble context with priority-based token allocation."""
         context = {"system": system_prompt, "query": user_query}
-        remaining = self.budget.available_for_context
+        system_tokens = self.count_tokens(system_prompt)
+        query_tokens = self.count_tokens(user_query)
+        remaining = self.budget.available_for_context(
+            system_tokens,
+            query_tokens,
+        )
 
         # Priority 1: Recent conversation (most recent first)
         history_text = []
         history_budget = min(remaining, self.budget.conversation_history)
-        used = 0
+        history_used = 0
         for msg in reversed(conversation_history):
-            msg_tokens = self.count_tokens(str(msg))
-            if used + msg_tokens > history_budget:
+            msg_tokens = self.count_message_tokens(msg)
+            if history_used + msg_tokens > history_budget:
                 break
             history_text.insert(0, msg)
-            used += msg_tokens
+            history_used += msg_tokens
         context["history"] = history_text
-        remaining -= used
+        remaining -= history_used
 
         # Priority 2: Retrieved documents (most relevant first)
         doc_text = []
         doc_budget = min(remaining, self.budget.retrieved_documents)
-        used = 0
+        documents_used = 0
         for doc in retrieved_docs:
             doc_tokens = self.count_tokens(doc)
-            if used + doc_tokens > doc_budget:
+            if documents_used + doc_tokens > doc_budget:
                 break
             doc_text.append(doc)
-            used += doc_tokens
+            documents_used += doc_tokens
         context["documents"] = doc_text
-        remaining -= used
+        remaining -= documents_used
 
         # Priority 3: Tool results
+        tool_results_used = 0
         if tool_results:
             tool_text = []
             tool_budget = min(remaining, self.budget.tool_results)
-            used = 0
             for result in tool_results:
                 result_tokens = self.count_tokens(result)
-                if used + result_tokens > tool_budget:
+                if tool_results_used + result_tokens > tool_budget:
                     break
                 tool_text.append(result)
-                used += result_tokens
+                tool_results_used += result_tokens
             context["tool_results"] = tool_text
+
+        estimated_request_tokens = (
+            system_tokens
+            + query_tokens
+            + history_used
+            + documents_used
+            + tool_results_used
+            + self.budget.overhead_reserved
+            + self.budget.output_reserved
+        )
+        if estimated_request_tokens > self.budget.total_limit:
+            raise ValueError("Assembled request exceeds the configured context limit")
 
         return context
 

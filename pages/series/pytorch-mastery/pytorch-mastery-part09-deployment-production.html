@@ -14,7 +14,7 @@
     <meta property="og:description" content="Complete guide to deploying PyTorch models in production — torch.export, torch.compile, ONNX, quantization, pruning, profiling, serving, and edge deployment." />
     <meta property="og:type" content="article" />
     <meta property="article:published_time" content="2026-05-03" />
-    <meta property="article:modified_time" content="2026-11-19" />
+    <meta property="article:modified_time" content="2026-11-29" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -93,7 +93,7 @@
         })(window, document, 'script', 'dataLayer', 'GTM-PBS8M2JR');
     </script>
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 9: Deployment, Optimization &amp; Best Practices — PyTorch Mastery", "description": "Master PyTorch deployment and production — torch.export, torch.compile, ONNX export, model quantization, pruning, profiling, serving, and edge deployment.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/pytorch-mastery/pytorch-mastery-part09-deployment-production.html"}, "wordCount": 5905, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-11-18"}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 9: Deployment, Optimization &amp; Best Practices — PyTorch Mastery", "description": "Master PyTorch deployment and production — torch.export, torch.compile, ONNX export, model quantization, pruning, profiling, serving, and edge deployment.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/pytorch-mastery/pytorch-mastery-part09-deployment-production.html"}, "wordCount": 5905, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-11-29"}
     </script>
 </head>
 <body>
@@ -163,7 +163,7 @@
                 <h1 class="display-4 fw-bold mb-3">Part 9: Deployment, Optimization &amp; Best Practices</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>May 3, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 19, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated November 29, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>30 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -464,7 +464,7 @@ print(str(loaded_model.graph)[:500])
 
                         <p>This interoperability is ONNX's superpower. You train in PyTorch but deploy on whatever hardware or framework your production environment requires — without rewriting the model.</p>
 
-                        <h3 id="onnx-dynamic-axes">Exporting with Dynamic Axes</h3>
+                        <h3 id="onnx-dynamic-axes">Exporting with Dynamic Shapes</h3>
 
                         <p>PyTorch's recommended ONNX exporter uses the <code>dynamo=True</code> export pipeline. For inputs whose batch or sequence dimensions should vary, describe those dimensions with <code>dynamic_shapes</code> and <code>torch.export.Dim</code>. The older <code>dynamic_axes</code> option remains for compatibility with the legacy exporter.</p>
 
@@ -488,8 +488,8 @@ class TextClassifier(nn.Module):
 model = TextClassifier(vocab_size=10000, embed_dim=128, num_classes=5)
 model.eval()
 
-# Sample input — batch=1, seq_len=20
-dummy_input = torch.randint(0, 10000, (1, 20))
+# Sample input — use a non-singleton batch so the exporter sees a representative shape
+dummy_input = torch.randint(0, 10000, (2, 20))
 
 # Export with dynamic batch size AND sequence length
 torch.onnx.export(
@@ -501,8 +501,8 @@ torch.onnx.export(
     dynamo=True,
     dynamic_shapes=(
         {
-            0: torch.export.Dim("batch"),
-            1: torch.export.Dim("sequence"),
+            0: torch.export.Dim("batch", min=1, max=64),
+            1: torch.export.Dim("sequence", min=1, max=512),
         },
     ),
 )
@@ -513,7 +513,7 @@ print("ONNX model exported with dynamic batch and sequence dimensions")
 
                         <h3 id="onnx-runtime">Running Inference with ONNX Runtime</h3>
 
-                        <p>Once exported, you can load the ONNX model with <code>onnxruntime</code> — Microsoft's high-performance inference engine. ONNX Runtime applies graph optimizations (constant folding, operator fusion) and can target CPU, GPU, or specialized hardware accelerators. Here's how to load and run the exported model.</p>
+                        <p>Once exported, you can load the ONNX model with <code>onnxruntime</code> — Microsoft's high-performance inference engine. ONNX Runtime applies graph optimizations (constant folding, operator fusion) and can target CPU, GPU, or specialized hardware accelerators. Validate the exported artifact with multiple batch sizes and sequence lengths, including the declared lower and upper bounds, before relying on its dynamic-shape contract.</p>
 
 <pre><code class="language-python">import numpy as np
 
@@ -530,14 +530,19 @@ for out in session.get_outputs():
     print(f"Output: {out.name}, shape: {out.shape}, type: {out.type}")
 
 # Run inference with numpy arrays (not PyTorch tensors)
-# Dynamic axes: test with batch=4, seq_len=15
-test_input = np.random.randint(0, 10000, size=(4, 15)).astype(np.int64)
-outputs = session.run(None, {"input_ids": test_input})
+# Validate the lower bound, a representative shape, and the upper bound.
+for batch_size, sequence_length in ((1, 1), (4, 15), (64, 512)):
+    test_input = np.random.randint(
+        0, 10000, size=(batch_size, sequence_length)
+    ).astype(np.int64)
+    outputs = session.run(None, {"input_ids": test_input})
 
-logits = outputs[0]
-predictions = np.argmax(logits, axis=1)
-print(f"\nBatch predictions: {predictions}")
-print(f"Logits shape: {logits.shape}")  # (4, 5)
+    logits = outputs[0]
+    predictions = np.argmax(logits, axis=1)
+    print(
+        f"batch={batch_size}, seq_len={sequence_length}, "
+        f"logits shape={logits.shape}, predictions={predictions.shape}"
+    )
 </code></pre>
 
                         <p>ONNX Runtime accepts <strong>NumPy arrays</strong>, not PyTorch tensors. This is by design — ONNX Runtime is framework-agnostic. In many benchmarks, ONNX Runtime inference is 2–5× faster than native PyTorch eager mode because of its aggressive graph optimizations.</p>
@@ -692,9 +697,9 @@ with torch.no_grad():
                         <!-- ============================================================ -->
                         <h2 id="pruning">Pruning</h2>
 
-                        <p>Pruning removes unnecessary weights from a neural network — setting them to zero so they don't contribute to the output. The insight behind pruning is that most trained networks are <strong>over-parameterized</strong>: a large fraction of their weights are very close to zero and contribute almost nothing to the model's predictions. By removing these weights, you get a smaller, faster model with minimal accuracy loss.</p>
+                        <p>Pruning reduces the number of nonzero parameters in a neural network — commonly by setting selected weights to zero so they do not contribute to the output. The insight behind pruning is that many trained networks are <strong>over-parameterized</strong>. However, zeroing weights alone does not necessarily reduce the allocated dense tensor size or dense computation cost; storage and inference improvements depend on the representation, runtime, hardware, and sparsity pattern.</p>
 
-                        <p>There are two main types of pruning. <strong>Unstructured pruning</strong> zeroes out individual weights wherever they're smallest, creating a sparse weight matrix. <strong>Structured pruning</strong> removes entire neurons, filters, or channels, creating a genuinely smaller model that runs faster on standard hardware without specialized sparse computation libraries.</p>
+                        <p>There are two main types of pruning. <strong>Unstructured pruning</strong> zeroes out individual weights wherever they are smallest, creating a sparse weight matrix whose dense tensor dimensions remain unchanged. <strong>Structured pruning</strong> identifies entire neurons, filters, or channels, but PyTorch's pruning utilities represent them with masks rather than physically removing dimensions. Dense speedups require reconstructing affected layers with smaller dimensions, updating downstream dependencies, and benchmarking the resulting model.</p>
 
                         <h3 id="magnitude-pruning">Unstructured Magnitude Pruning</h3>
 
@@ -751,9 +756,11 @@ print(f"\nFinal sparsity after making permanent: {compute_sparsity(model):.1f}%"
 
                         <p>The <code>prune.l1_unstructured</code> call doesn't actually delete weights — it keeps the original parameter as <code>weight_orig</code> and creates a <strong>mask</strong> (<code>weight_mask</code>) that determines the effective <code>module.weight</code>. To measure actual sparsity, inspect the effective module weight or the mask rather than only the original parameters returned by <code>named_parameters()</code>. Calling <code>prune.remove</code> makes the pruning permanent by applying the mask directly to the weight and removing the reparameterization.</p>
 
+                        <p>Compare pruning variants on the same validation set and target hardware. Record serialized artifact size, dense or sparse memory consumption, inference latency, throughput, and accuracy before and after pruning. A higher zero count is not by itself evidence of compression or acceleration.</p>
+
                         <h3 id="structured-pruning">Structured Pruning</h3>
 
-                        <p>Structured pruning removes entire rows or columns from weight matrices — equivalent to removing whole neurons or filters. Unlike unstructured pruning, this actually reduces the model's computation graph and speeds up inference on standard (non-sparse) hardware.</p>
+                        <p>Structured pruning scores groups such as rows, columns, channels, or filters and masks the least important groups. <code>prune.ln_structured()</code> does not physically shrink the tensor, and <code>prune.remove()</code> only makes the masked values permanent; neither operation reconstructs downstream layers with smaller dimensions. To obtain dense inference speedups, rebuild the affected layers with reduced dimensions, adjust dependent layers, and benchmark the resulting model.</p>
 
 <pre><code class="language-python">import torch
 import torch.nn as nn
