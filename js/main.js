@@ -477,162 +477,64 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 /* ============================================
-   Google Analytics Event Tracking via GTM
-   ============================================
-   Event names use GA4 recommended names where applicable:
-   - select_content  : article CTA clicks & interest card clicks
-   - cta_click       : hero CTA button clicks
-   - navigation_click: internal nav link clicks
-   - social_share    : social media link clicks
-   - footer_click    : footer link clicks
-   - tool_export     : generated documents (pushed from doc-generator-core.js)
-   - contact_form_submit : contact form submission (pushed from contact.html)
-   - scroll_depth    : scroll milestones (handled via GTM native trigger)
-   - print_article   : browser print triggered
-
-   Each event includes engagement_type for GTM filtering:
-   article_cta | interest_cta | hero_cta | navigation | social_link | footer_link
+   Content discovery tracking via GTM
+   site_content_select maps to GA4 select_content.
+   Mark discovery links or link groups with data-content-placement.
 ============================================ */
 
 function initAnalyticsTracking() {
-    // ===== 1. Track all CTA "Read Article" button clicks (Category Pages) =====
-    const readArticleButtons = document.querySelectorAll('.cta-read-article');
-    
-    readArticleButtons.forEach(button => {
-        button.addEventListener('click', function(e) {
-            const trackingData = {
-                event: 'select_content',
-                engagement_type: 'article_cta',
-                action: 'read_article',
-                category: this.getAttribute('data-category') || 'uncategorized',
-                article_slug: this.getAttribute('data-article-slug') || 'unknown',
-                element_id: this.getAttribute('data-tracking-id') || 'unknown',
-                timestamp: new Date().toISOString(),
-                source_page: window.location.pathname
-            };
-            
-            // Push to Google Tag Manager data layer
-            if (window.dataLayer) {
-                window.dataLayer.push(trackingData);
-            }
-            
-            console.log('[Analytics] Read Article Click:', trackingData);
-        });
-    });
+    const contentRoutes = [
+        ['category', /^\/pages\/categories\/([a-z0-9-]+)\.html$/],
+        ['series', /^\/pages\/series\/([a-z0-9-]+)\/(?:index\.html)?$/],
+        ['article', /^\/pages\/series\/([a-z0-9-]+\/[a-z0-9-]+)\.html$/],
+        ['article', /^\/pages\/(\d{4}\/\d{2}\/[a-z0-9-]+)\.html$/],
+        ['collection', /^\/pages\/((?:paths|exams)(?:\/[a-z0-9-]+)*)\/(?:index\.html)?$/],
+        ['guide', /^\/pages\/((?:paths|exams)(?:\/[a-z0-9-]+)+)\.html$/]
+    ];
 
-    // ===== 2. Track Navigation Links (Homepage & All Pages) =====
-    const navLinks = document.querySelectorAll('.cta-nav-link');
-    
-    navLinks.forEach(link => {
-        link.addEventListener('click', function(e) {
-            const trackingData = {
-                event: 'navigation_click',
-                engagement_type: 'navigation',
-                action: 'navigate_section',
-                section: this.getAttribute('data-section') || 'unknown',
-                element_id: this.getAttribute('data-tracking-id') || 'unknown',
-                timestamp: new Date().toISOString(),
-                source_page: window.location.pathname
-            };
-            
-            if (window.dataLayer) {
-                window.dataLayer.push(trackingData);
-            }
-            
-            console.log('[Analytics] Navigation Click:', trackingData);
-        });
-    });
+    function trackSelection(event) {
+        const expectedButton = event.type === 'auxclick' ? 1 : 0;
+        if (event.button !== expectedButton || !window.dataLayer) return;
 
-    // ===== 3. Track Hero CTAs (Homepage) =====
-    const heroCtaButtons = document.querySelectorAll('.cta-hero-cta');
-    
-    heroCtaButtons.forEach(button => {
-        button.addEventListener('click', function(e) {
-            const trackingData = {
-                event: 'cta_click',
-                engagement_type: 'hero_cta',
-                action: this.getAttribute('data-cta-action') || 'unknown',
-                element_id: this.getAttribute('data-tracking-id') || 'unknown',
-                timestamp: new Date().toISOString(),
-                source_page: window.location.pathname
-            };
-            
-            if (window.dataLayer) {
-                window.dataLayer.push(trackingData);
-            }
-            
-            console.log('[Analytics] Hero CTA Click:', trackingData);
-        });
-    });
+        const link = event.target.closest?.('a[href]');
+        const card = !link && event.type === 'click'
+            ? event.target.closest?.('[data-content-destination]')
+            : null;
+        const target = link || card;
+        const placement = target?.closest('[data-content-placement]')?.dataset.contentPlacement;
+        if (!placement || link?.hasAttribute('download')) return;
+        const destination = link || new URL(card.dataset.contentDestination, document.baseURI);
+        if (destination.origin !== window.location.origin) return;
 
-    // ===== 4. Track Interest Category Cards (Homepage) =====
-    const interestCards = document.querySelectorAll('.cta-interest-card');
-    
-    interestCards.forEach(card => {
-        card.addEventListener('click', function(e) {
-            const trackingData = {
-                event: 'select_content',
-                engagement_type: 'interest_cta',
-                action: 'explore_interest',
-                interest: this.getAttribute('data-interest') || 'unknown',
-                element_id: this.getAttribute('data-tracking-id') || 'unknown',
-                timestamp: new Date().toISOString(),
-                source_page: window.location.pathname
-            };
-            
-            if (window.dataLayer) {
-                window.dataLayer.push(trackingData);
+        let contentType;
+        let contentId;
+        if (placement === 'home_navigation' && destination.hash === '#categories' &&
+            (destination.pathname === '/' || destination.pathname === '/index.html')) {
+            contentType = 'section';
+            contentId = 'topics';
+        } else {
+            for (const [type, pattern] of contentRoutes) {
+                const match = destination.pathname.match(pattern);
+                if (match) {
+                    contentType = type;
+                    contentId = match[1];
+                    break;
+                }
             }
-            
-            console.log('[Analytics] Interest Card Click:', trackingData);
-        });
-    });
+        }
+        if (!contentId) return;
 
-    // ===== 5. Track Social Media Links =====
-    const socialLinks = document.querySelectorAll('.cta-social-link');
-    
-    socialLinks.forEach(link => {
-        link.addEventListener('click', function(e) {
-            const trackingData = {
-                event: 'social_share',
-                engagement_type: 'social_link',
-                action: 'visit_social',
-                social_platform: this.getAttribute('data-social') || 'unknown',
-                element_id: this.getAttribute('data-tracking-id') || 'unknown',
-                timestamp: new Date().toISOString(),
-                source_page: window.location.pathname
-            };
-            
-            if (window.dataLayer) {
-                window.dataLayer.push(trackingData);
-            }
-            
-            console.log('[Analytics] Social Link Click:', trackingData);
+        window.dataLayer.push({
+            event: 'site_content_select',
+            content_type: contentType,
+            content_id: contentId,
+            placement: placement
         });
-    });
+    }
 
-    // ===== 6. Track Footer Links =====
-    const footerLinks = document.querySelectorAll('.cta-footer-link');
-    
-    footerLinks.forEach(link => {
-        link.addEventListener('click', function(e) {
-            const trackingData = {
-                event: 'footer_click',
-                engagement_type: 'footer_link',
-                action: 'visit_page',
-                page: this.getAttribute('data-footer-link') || 'unknown',
-                element_id: this.getAttribute('data-tracking-id') || 'unknown',
-                timestamp: new Date().toISOString(),
-                source_page: window.location.pathname
-            };
-            
-            if (window.dataLayer) {
-                window.dataLayer.push(trackingData);
-            }
-            
-            console.log('[Analytics] Footer Link Click:', trackingData);
-        });
-    });
+    // Keep normal link navigation, including keyboard, modifier and middle clicks.
+    document.addEventListener('click', trackSelection, true);
+    document.addEventListener('auxclick', trackSelection, true);
 }
 
 /* ============================================
@@ -1308,7 +1210,7 @@ function initTopicsMegaDropdown() {
             '<h3><i class="fas fa-compass"></i>Explore Topics</h3>' +
             '<button class="mega-dropdown-close" id="megaClose">&times;</button>' +
         '</div>' +
-        '<div class="mega-dropdown-grid">' + gridHTML + '</div>';
+        '<div class="mega-dropdown-grid" data-content-placement="topics_menu">' + gridHTML + '</div>';
     backdrop.parentNode.insertBefore(dropdown, backdrop.nextSibling);
 
     // Open / close helpers
