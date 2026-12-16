@@ -485,7 +485,7 @@ document.addEventListener('DOMContentLoaded', function() {
    - navigation_click: internal nav link clicks
    - social_share    : social media link clicks
    - footer_click    : footer link clicks
-   - file_download   : doc generator downloads (pushed from doc-generator-core.js)
+   - tool_export     : generated documents (pushed from doc-generator-core.js)
    - contact_form_submit : contact form submission (pushed from contact.html)
    - scroll_depth    : scroll milestones (handled via GTM native trigger)
    - print_article   : browser print triggered

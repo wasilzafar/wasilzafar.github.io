@@ -512,6 +512,7 @@ var DocStyles = {
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Sheet1');
     XLSX.writeFile(wb, filename + '.xlsx');
+    DocGenerator._trackExport('excel');
   },
 
   /** Multi-sheet Excel generation. sheets: [{name, rows, colWidths?}] */
@@ -524,6 +525,7 @@ var DocStyles = {
       XLSX.utils.book_append_sheet(wb, ws, sh.name || 'Sheet1');
     });
     XLSX.writeFile(wb, filename + '.xlsx');
+    DocGenerator._trackExport('excel');
   },
 
 
@@ -680,6 +682,7 @@ var DocStyles = {
       });
     }
     pdf.save(filename + '.pdf');
+    DocGenerator._trackExport('pdf');
   },
 
 
@@ -823,7 +826,10 @@ var DocStyles = {
     }
     // Closing slide
     S.pptxClosingSlide(pptx, config.entityName || config.title, config.title);
-    return pptx.writeFile({ fileName: filename + '.pptx' });
+    return pptx.writeFile({ fileName: filename + '.pptx' }).then(function(result) {
+      DocGenerator._trackExport('powerpoint');
+      return result;
+    });
   }
 };
 
@@ -992,6 +998,7 @@ var DocGenerator = {
       window.XLSX.utils.book_append_sheet(wb, ws, config.sheetName || 'Sheet1');
 
       window.XLSX.writeFile(wb, filename + '.xlsx');
+      DocGenerator._trackExport('excel');
       return true;
     } catch (error) {
       console.error('Error generating Excel spreadsheet:', error);
@@ -1030,7 +1037,8 @@ var DocGenerator = {
         });
       }
 
-      pres.writeFile({ fileName: filename + '.pptx' });
+      await pres.writeFile({ fileName: filename + '.pptx' });
+      DocGenerator._trackExport('powerpoint');
       return true;
     } catch (error) {
       console.error('Error generating PowerPoint presentation:', error);
@@ -1134,6 +1142,7 @@ var DocGenerator = {
       }
 
       pdf.save(filename + '.pdf');
+      DocGenerator._trackExport('pdf');
       return true;
     } catch (error) {
       console.error('Error generating PDF document:', error);
@@ -1163,15 +1172,19 @@ var DocGenerator = {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    // Track file download event in GA4 via GTM
+    // Only the recognized format leaves the download helper, never the filename.
     var ext = filename.split('.').pop().toLowerCase();
     var formatMap = { 'docx': 'word', 'xlsx': 'excel', 'pdf': 'pdf', 'pptx': 'powerpoint' };
+    DocGenerator._trackExport(Object.hasOwn(formatMap, ext) ? formatMap[ext] : 'other');
+  },
+
+  _trackExport: function(format) {
+    // Tool IDs come from static page markup, not form data or filenames.
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push({
-      event: 'file_download',
-      file_format: formatMap[ext] || ext,
-      file_name: filename,
-      page_path: window.location.pathname
+      event: 'tool_export',
+      tool_id: document.body.dataset.exportTool || 'document_generator',
+      export_format: format
     });
   }
 };

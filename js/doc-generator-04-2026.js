@@ -888,6 +888,7 @@ Object.assign(DocGenerator, {
         ws['!cols'] = [{ wch: 24 }, { wch: 40 }, { wch: 36 }];
         XLSX.utils.book_append_sheet(wb, ws, 'Interview Prep');
         XLSX.writeFile(wb, (filename || 'embedded-interview-prep') + '.xlsx');
+        this._trackExport('excel');
     },
 
     generateEmbInterviewPrepPDF: function(filename, data) {
