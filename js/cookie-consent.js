@@ -1,194 +1,184 @@
-// GDPR Cookie Consent Banner JavaScript with Google Consent Mode v2 Integration
-(function() {
+// Shared consent UI and, on tagged pages, the Consent Mode v2 bootstrap.
+(function () {
     'use strict';
-    
-    // Cookie utility functions
-    const CookieConsent = {
-        // Set cookie with expiry
-        setCookie: function(name, value, days) {
-            const date = new Date();
-            date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
-            const expires = "expires=" + date.toUTCString();
-            document.cookie = name + "=" + value + ";" + expires + ";path=/;SameSite=Lax";
-        },
-        
-        // Get cookie value
-        getCookie: function(name) {
-            const nameEQ = name + "=";
-            const cookies = document.cookie.split(';');
-            for(let i = 0; i < cookies.length; i++) {
-                let c = cookies[i];
-                while (c.charAt(0) === ' ') c = c.substring(1, c.length);
-                if (c.indexOf(nameEQ) === 0) return c.substring(nameEQ.length, c.length);
+
+    const script = document.currentScript;
+    const containerId = script.dataset.gtmId;
+    const hasContainer = /^GTM-[A-Z0-9]+$/.test(containerId || '');
+    const cookieName = 'cookieConsent';
+
+    function readPreferences() {
+        try {
+            const entry = document.cookie.split(';').map(value => value.trim())
+                .find(value => value.startsWith(cookieName + '='));
+            if (!entry) return null;
+            const saved = JSON.parse(decodeURIComponent(entry.slice(cookieName.length + 1)));
+            if (saved && typeof saved.analytics === 'boolean' && typeof saved.marketing === 'boolean') {
+                return saved;
             }
-            return null;
-        },
-        
-        // Check if user has made a choice
-        hasConsent: function() {
-            return this.getCookie('cookieConsent') !== null;
-        },
-        
-        // Get consent preferences
-        getPreferences: function() {
-            const consent = this.getCookie('cookieConsent');
-            if (!consent) return null;
-            
-            try {
-                return JSON.parse(decodeURIComponent(consent));
-            } catch (e) {
-                return null;
-            }
-        },
-        
-        // Save preferences
-        savePreferences: function(preferences) {
-            const value = encodeURIComponent(JSON.stringify(preferences));
-            this.setCookie('cookieConsent', value, 365);
-        },
-        
-        // Update Google Consent Mode v2 based on preferences
-        updateGoogleConsentMode: function(preferences) {
-            if (typeof gtag === 'undefined') return;
-            
-            // Build consent update object
-            const consentUpdate = {
-                'ad_storage': preferences.marketing ? 'granted' : 'denied',
-                'ad_user_data': preferences.marketing ? 'granted' : 'denied',
-                'ad_personalization': preferences.marketing ? 'granted' : 'denied',
-                'analytics_storage': preferences.analytics ? 'granted' : 'denied'
-            };
-            
-            // Update Google Consent Mode
-            gtag('consent', 'update', consentUpdate);
-            
-            // If ads storage is denied, optionally redact ads data
-            if (!preferences.marketing) {
-                gtag('set', 'ads_data_redaction', true);
-            }
-        },
-        
-        // Get user's region (simple implementation - can be enhanced with geolocation API)
-        getUserRegion: function() {
-            // This is a placeholder - in production, use a geolocation service
-            // or check the user's Accept-Language header
-            return 'auto'; // Let Google determine region
+        } catch {
+            // Unreadable cookies are treated as no decision.
         }
-    };
-    
-    // Initialize banner
-    function initCookieBanner() {
-        const banner = document.getElementById('cookieBanner');
-        if (!banner) return;
-        
-        const closeIcon = document.getElementById('closeIcon');
-        const settingsBtn = document.getElementById('cookieSettings');
-        const acceptBtn = document.getElementById('cookieAccept');
-        const rejectBtn = document.getElementById('cookieReject');
-        const saveBtn = document.getElementById('cookieSave');
-        const cookieTypes = document.getElementById('cookieTypes');
-        
-        // Check if user has already given consent
-        if (CookieConsent.hasConsent()) {
-            const preferences = CookieConsent.getPreferences();
-            if (preferences) {
-                // Update Google Consent Mode with saved preferences
-                CookieConsent.updateGoogleConsentMode(preferences);
-            }
-            return;
-        }
-        
-        // Show banner
-        banner.style.display = 'block';
-        
-        // Close button
-        closeIcon.addEventListener('click', function() {
-            banner.style.display = 'none';
-        });
-        
-        // Settings toggle
-        settingsBtn.addEventListener('click', function() {
-            const isVisible = cookieTypes.style.display !== 'none';
-            cookieTypes.style.display = isVisible ? 'none' : 'block';
-            saveBtn.style.display = isVisible ? 'none' : 'inline-block';
-        });
-        
-        // Accept all cookies
-        acceptBtn.addEventListener('click', function() {
-            const preferences = {
-                essential: true,
-                analytics: true,
-                marketing: true,
-                timestamp: new Date().toISOString()
-            };
-            CookieConsent.savePreferences(preferences);
-            CookieConsent.updateGoogleConsentMode(preferences);
-            
-            // Fire consent granted event for GTM
-            if (typeof dataLayer !== 'undefined') {
-                dataLayer.push({
-                    'event': 'consent_granted',
-                    'consent_type': 'all'
-                });
-            }
-            
-            banner.style.display = 'none';
-        });
-        
-        // Reject all non-essential cookies
-        rejectBtn.addEventListener('click', function() {
-            const preferences = {
-                essential: true,
-                analytics: false,
-                marketing: false,
-                timestamp: new Date().toISOString()
-            };
-            CookieConsent.savePreferences(preferences);
-            CookieConsent.updateGoogleConsentMode(preferences);
-            
-            // Fire consent denied event for GTM
-            if (typeof dataLayer !== 'undefined') {
-                dataLayer.push({
-                    'event': 'consent_denied',
-                    'consent_type': 'non-essential'
-                });
-            }
-            
-            banner.style.display = 'none';
-        });
-        
-        // Save custom preferences
-        saveBtn.addEventListener('click', function() {
-            const analyticsCheckbox = document.getElementById('analyticsCookies');
-            const marketingCheckbox = document.getElementById('marketingCookies');
-            
-            const preferences = {
-                essential: true,
-                analytics: analyticsCheckbox ? analyticsCheckbox.checked : false,
-                marketing: marketingCheckbox ? marketingCheckbox.checked : false,
-                timestamp: new Date().toISOString()
-            };
-            
-            CookieConsent.savePreferences(preferences);
-            CookieConsent.updateGoogleConsentMode(preferences);
-            
-            // Fire custom consent event for GTM
-            if (typeof dataLayer !== 'undefined') {
-                dataLayer.push({
-                    'event': 'consent_custom',
-                    'analytics_consent': preferences.analytics,
-                    'marketing_consent': preferences.marketing
-                });
-            }
-            
-            banner.style.display = 'none';
-        });
+        return null;
     }
-    
-    // Initialize when DOM is ready
+
+    function googleConsent(preferences) {
+        const ads = preferences.marketing ? 'granted' : 'denied';
+        return {
+            analytics_storage: preferences.analytics ? 'granted' : 'denied',
+            ad_storage: ads,
+            ad_user_data: ads,
+            ad_personalization: ads
+        };
+    }
+
+    let preferences = readPreferences();
+
+    if (hasContainer) {
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () { window.dataLayer.push(arguments); };
+
+        // This script runs in the head, before GTM is requested.
+        window.gtag('consent', 'default', googleConsent({ analytics: false, marketing: false }));
+        window.gtag('set', 'ads_data_redaction', true);
+        if (preferences) window.gtag('consent', 'update', googleConsent(preferences));
+
+        window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+        const gtm = document.createElement('script');
+        gtm.async = true;
+        gtm.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(containerId);
+        document.head.append(gtm);
+    }
+
+    const styles = document.createElement('link');
+    styles.rel = 'stylesheet';
+    styles.href = new URL('../css/cookie-consent.css', script.src).href;
+    document.head.append(styles);
+
+    function mountPreferences() {
+        const panel = document.createElement('section');
+        panel.className = 'site-consent';
+        panel.id = 'site-cookie-preferences';
+        panel.setAttribute('aria-labelledby', 'site-consent-title');
+        panel.innerHTML = `
+            <button type="button" class="site-consent-close" data-choice="close" aria-label="Close cookie preferences">×</button>
+            <h2 id="site-consent-title">Cookie preferences</h2>
+            <p>Choose whether to allow optional analytics and advertising cookies.
+                Essential cookies are always on. <a>Privacy policy</a></p>
+            <button type="button" class="site-consent-customize" data-choice="custom" aria-controls="site-consent-options" aria-expanded="false">Customize</button>
+            <fieldset id="site-consent-options" hidden>
+                <legend>Optional cookies</legend>
+                <label><input type="checkbox" name="analytics"> Analytics</label>
+                <label><input type="checkbox" name="marketing"> Advertising</label>
+            </fieldset>
+            <div class="site-consent-actions">
+                <button type="button" data-choice="reject">Reject all</button>
+                <button type="button" data-choice="accept">Accept all</button>
+                <button type="button" data-choice="save" hidden>Save preferences</button>
+            </div>`;
+        panel.querySelector('a').href = new URL('../privacy-policy.html#cookies', script.src).href;
+
+        const reopen = document.createElement('button');
+        reopen.type = 'button';
+        reopen.className = 'site-consent-reopen';
+        reopen.textContent = 'Cookies';
+        reopen.setAttribute('aria-controls', panel.id);
+
+        const options = panel.querySelector('fieldset');
+        const analytics = options.querySelector('[name="analytics"]');
+        const marketing = options.querySelector('[name="marketing"]');
+        const customize = panel.querySelector('[data-choice="custom"]');
+        const save = panel.querySelector('[data-choice="save"]');
+        const close = panel.querySelector('[data-choice="close"]');
+        let openedFromFooter = false;
+
+        function setExpanded(expanded) {
+            options.hidden = !expanded;
+            save.hidden = !expanded;
+            customize.setAttribute('aria-expanded', String(expanded));
+            customize.textContent = expanded ? 'Hide options' : 'Customize';
+        }
+
+        function closePanel() {
+            panel.hidden = true;
+            reopen.setAttribute('aria-expanded', 'false');
+            if (openedFromFooter) reopen.focus();
+            openedFromFooter = false;
+        }
+
+        function saveChoice(allowAnalytics, allowMarketing, event) {
+            preferences = {
+                essential: true,
+                analytics: allowAnalytics,
+                marketing: allowMarketing,
+                timestamp: new Date().toISOString()
+            };
+            const value = encodeURIComponent(JSON.stringify(preferences));
+            const secure = location.protocol === 'https:' ? '; Secure' : '';
+            try {
+                document.cookie = cookieName + '=' + value + '; Max-Age=31536000; Path=/; SameSite=Lax' + secure;
+            } catch {
+                // Apply the choice for this page even if the browser blocks storage.
+            }
+            if (hasContainer) {
+                window.gtag('consent', 'update', googleConsent(preferences));
+                window.dataLayer.push(event);
+            }
+            closePanel();
+        }
+
+        reopen.addEventListener('click', function () {
+            openedFromFooter = true;
+            analytics.checked = preferences?.analytics ?? false;
+            marketing.checked = preferences?.marketing ?? false;
+            setExpanded(true);
+            panel.hidden = false;
+            reopen.setAttribute('aria-expanded', 'true');
+            analytics.focus();
+        });
+
+        customize.addEventListener('click', () => setExpanded(options.hidden));
+        close.addEventListener('click', closePanel);
+        panel.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') closePanel();
+        });
+        panel.querySelector('[data-choice="reject"]').addEventListener('click', function () {
+            saveChoice(false, false, { event: 'consent_denied', consent_type: 'non-essential' });
+        });
+        panel.querySelector('[data-choice="accept"]').addEventListener('click', function () {
+            saveChoice(true, true, { event: 'consent_granted', consent_type: 'all' });
+        });
+        save.addEventListener('click', function () {
+            saveChoice(analytics.checked, marketing.checked, {
+                event: 'consent_custom',
+                analytics_consent: analytics.checked,
+                marketing_consent: marketing.checked
+            });
+        });
+
+        // Older pages still contain a hidden static banner. Use one UI regardless of template.
+        document.getElementById('cookieBanner')?.remove();
+        panel.hidden = Boolean(preferences);
+        reopen.setAttribute('aria-expanded', String(!panel.hidden));
+        document.body.prepend(panel);
+
+        const footerLinks = document.querySelector('.footer-v2-wrapper .fc-center');
+        if (footerLinks) {
+            const privacy = footerLinks.querySelector('a[href$="privacy-policy.html"]');
+            if (privacy) privacy.after(reopen);
+            else footerLinks.append(reopen);
+        } else {
+            const footer = document.querySelector('footer') || document.body;
+            const control = document.createElement('div');
+            control.className = 'site-consent-footer';
+            control.append(reopen);
+            footer.append(control);
+        }
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initCookieBanner);
+        document.addEventListener('DOMContentLoaded', mountPreferences, { once: true });
     } else {
-        initCookieBanner();
+        mountPreferences();
     }
 })();
