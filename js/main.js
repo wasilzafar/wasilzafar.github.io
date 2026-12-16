@@ -538,76 +538,6 @@ function initAnalyticsTracking() {
 }
 
 /* ============================================
-   Content Grouping — push page metadata to GTM
-   Parses URL to derive category, series, and page type.
-   GTM reads content_group1/2/3 from the dataLayer for
-   GA4 event parameters and audience segmentation.
-============================================ */
-
-function initContentGrouping() {
-    var dl = window.dataLayer = window.dataLayer || [];
-    var path = window.location.pathname;
-
-    var contentGroup1 = 'other';
-    var contentGroup2 = '';
-    var pageType = 'other';
-
-    // Series → category lookup
-    var seriesCategoryMap = {
-        'ai-app-dev': 'technology', 'ai-in-the-wild': 'technology',
-        'ai-data-science': 'technology', 'api-development': 'technology',
-        'arm-assembly': 'technology', 'assembly-mastery': 'technology',
-        'cloud-computing': 'technology', 'cmsis': 'technology',
-        'computer-architecture': 'technology', 'data-structures': 'technology',
-        'database-mastery': 'technology', 'embedded-systems': 'technology',
-        'gnu-make': 'technology', 'kernel-development': 'technology',
-        'nlp': 'technology', 'protocols-master': 'technology',
-        'sensors-actuators': 'technology', 'stm32-hal': 'technology',
-        'system-design': 'technology', 'usb-dev': 'technology',
-        'behavioral-psychology': 'psychology', 'cognitive-psych': 'psychology',
-        'social-psychology': 'psychology',
-        'math-for-ai': 'mathematics',
-        'biochemistry': 'life-sciences', 'evolutionary-biology': 'life-sciences',
-        'human-anatomy': 'life-sciences', 'physiology': 'life-sciences',
-        'consulting-frameworks': 'business', 'dddm': 'business',
-        'economics': 'business', 'entrepreneurship': 'business',
-        'marketing-strategy': 'business', 'sales-mastery': 'business',
-        'ethics-moral-philosophy': 'philosophy', 'logic-critical-thinking': 'philosophy',
-        'manufacturing-engineering': 'engineering', 'materials-science': 'engineering',
-        'mech-movements': 'engineering', 'robotics-automation': 'engineering',
-        'game-development': 'gaming', 'unity-game-engine': 'gaming'
-    };
-
-    if (path === '/' || path === '/index.html') {
-        pageType = 'homepage';
-        contentGroup1 = 'homepage';
-    } else if (path.indexOf('/pages/categories/') !== -1) {
-        pageType = 'category_listing';
-        var catMatch = path.match(/\/pages\/categories\/([^/]+)\.html/);
-        if (catMatch) { contentGroup1 = catMatch[1]; }
-    } else if (path.indexOf('/pages/series/') !== -1) {
-        pageType = 'series_article';
-        var seriesMatch = path.match(/\/pages\/series\/([^/]+)\//);
-        if (seriesMatch) {
-            contentGroup2 = seriesMatch[1];
-            contentGroup1 = seriesCategoryMap[contentGroup2] || 'other';
-        }
-    } else if (/\/pages\/\d{4}\/\d{2}\//.test(path)) {
-        pageType = 'standalone_article';
-    } else if (path.indexOf('/pages/contact') !== -1) {
-        pageType = 'contact';
-    }
-
-    dl.push({
-        event: 'content_group',
-        content_group1: contentGroup1,
-        content_group2: contentGroup2,
-        page_type: pageType,
-        page_path: path
-    });
-}
-
-/* ============================================
    Print Tracking
    Fires a dataLayer event when the user prints.
    GTM listens for 'print_article' customEvent.
@@ -833,7 +763,6 @@ function initFeedbackWidget() {
 // Initialize tracking when DOM is ready
 document.addEventListener('DOMContentLoaded', function() {
     initAnalyticsTracking();
-    initContentGrouping();
     initPrintTracking();
     initFeedbackWidget();
 });

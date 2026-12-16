@@ -32,6 +32,57 @@
         };
     }
 
+    function pageAnalytics() {
+        const path = location.pathname.replace(/\/index\.html$/, '/').replace(/\/$/, '') || '/';
+        const [, root, section, ...segments] = path.split('/');
+        const filename = segments.at(-1) || '';
+        const category = document.head.querySelector('meta[name="site-content-category"]')
+            || document.head.querySelector('meta[property="article:section"]');
+        const categoryId = category?.content.trim().toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'other';
+
+        let contentGroup = 'site';
+        let pageType = 'utility';
+        let seriesId;
+
+        if (path === '/') {
+            contentGroup = 'homepage';
+            pageType = 'homepage';
+        } else if (root === 'pages' && section === 'categories') {
+            contentGroup = filename.replace(/\.html$/, '') || 'other';
+            pageType = 'category_listing';
+        } else if (root === 'pages' && section === 'series' && segments[0]) {
+            seriesId = segments[0];
+            contentGroup = categoryId;
+            pageType = segments.length === 1 ? 'series_hub'
+                : filename === 'assessment.html' ? 'series_assessment' : 'series_article';
+        } else if (root === 'pages' && section === 'exams') {
+            contentGroup = 'academics';
+            if (!segments.length) pageType = 'exam_directory';
+            else if (!filename.endsWith('.html')) pageType = 'exam_hub';
+            else pageType = /(?:^|[-_])(?:practice|mock|assessment)(?:[-_.]|$)/.test(filename)
+                ? 'exam_practice' : 'exam_guide';
+        } else if (root === 'pages' && section === 'paths') {
+            contentGroup = 'learning-paths';
+            pageType = segments.length ? 'learning_path' : 'learning_path_index';
+        } else if (/^\/pages\/\d{4}\/\d{2}\//.test(path)) {
+            contentGroup = categoryId;
+            pageType = 'standalone_article';
+        } else if (path === '/pages/contact.html') {
+            pageType = 'contact';
+        } else if (path === '/privacy-policy.html' || path === '/disclaimer.html') {
+            pageType = 'legal';
+        }
+
+        const pageTypeOverride = document.head.querySelector('meta[name="site-page-type"]');
+        const metadata = {
+            content_group: contentGroup,
+            page_type: pageTypeOverride?.content || pageType
+        };
+        if (seriesId) metadata.series_id = seriesId;
+        return metadata;
+    }
+
     let preferences = readPreferences();
 
     if (hasContainer) {
@@ -43,6 +94,8 @@
         window.gtag('set', 'ads_data_redaction', true);
         if (preferences) window.gtag('consent', 'update', googleConsent(preferences));
 
+        // Make page attributes available to the Google tag before its first page_view.
+        window.dataLayer.push(pageAnalytics());
         window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
         const gtm = document.createElement('script');
         gtm.async = true;
