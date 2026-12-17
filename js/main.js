@@ -157,19 +157,19 @@ let scrollTimeout;
 function updateNavOnScroll() {
     const sections = document.querySelectorAll('section[id]');
     const navLinks = document.querySelectorAll('.nav-v16 .link-3d');
-    
+
     let current = '';
-    
+
     sections.forEach(section => {
         const sectionTop = section.offsetTop;
         const sectionHeight = section.clientHeight;
-        
+
         // Check if section is in viewport (with offset for navbar height)
         if (window.pageYOffset >= sectionTop - window.innerHeight / 3) {
             current = section.getAttribute('id');
         }
     });
-    
+
     // Update active links
     navLinks.forEach(link => {
         link.classList.remove('is-active');
@@ -185,25 +185,25 @@ function updateNavOnScroll() {
 
 function initSmoothScroll() {
     document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-        anchor.addEventListener('click', function(e) {
+        anchor.addEventListener('click', function (e) {
             // Skip links handled by mega dropdown
             if (this.hasAttribute('data-mega-trigger')) return;
 
             const href = this.getAttribute('href');
-            
+
             // Skip if it's just '#'
             if (href === '#') return;
-            
+
             e.preventDefault();
             // getElementById, not querySelector: ids such as "331-intro" are valid but not valid CSS selectors
             const target = document.getElementById(decodeURIComponent(href.slice(1)));
-            
+
             if (target) {
                 target.scrollIntoView({
                     behavior: 'smooth',
                     block: 'start'
                 });
-                
+
                 // Update active link after scroll
                 setTimeout(updateNavOnScroll, 500);
             }
@@ -227,7 +227,7 @@ function initLazyLoading() {
                 }
             });
         });
-        
+
         document.querySelectorAll('img[data-src]').forEach(img => imageObserver.observe(img));
     }
 }
@@ -241,12 +241,12 @@ function initScrollAnimations() {
         const scrollElements = document.querySelectorAll(
             '.animate-on-scroll, .skill-card, .interest-card, .scroll-animate-left, .scroll-animate-right, .scroll-animate-up'
         );
-        
+
         const observerOptions = {
             threshold: 0.1,
             rootMargin: '0px 0px -50px 0px'
         };
-        
+
         const elementObserver = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
                 if (entry.isIntersecting) {
@@ -256,7 +256,7 @@ function initScrollAnimations() {
                 }
             });
         }, observerOptions);
-        
+
         scrollElements.forEach(el => elementObserver.observe(el));
     }
 }
@@ -271,16 +271,16 @@ function initAboutScrollAnimations() {
 
     const aboutTextHighlights = aboutSection.querySelectorAll('.about-text-highlight, .about-meta');
     const aboutSubtitle = aboutSection.querySelector('.about-subtitle');
-    
-    window.addEventListener('scroll', function() {
+
+    window.addEventListener('scroll', function () {
         const windowHeight = window.innerHeight;
         const scrollY = window.scrollY;
-        
+
         // Text highlight effect based on viewport position
         aboutTextHighlights.forEach((textEl) => {
             const rect = textEl.getBoundingClientRect();
             const elementCenterY = rect.top + (rect.height / 2);
-            
+
             // Highlight when element crosses middle of viewport
             if (elementCenterY <= windowHeight / 2) {
                 textEl.classList.add('highlight-active');
@@ -288,27 +288,27 @@ function initAboutScrollAnimations() {
                 textEl.classList.remove('highlight-active');
             }
         });
-        
+
         // Underline animation for subtitle
         if (aboutSubtitle) {
             const subtitleRect = aboutSubtitle.getBoundingClientRect();
             const subtitleCenterY = subtitleRect.top + (subtitleRect.height / 2);
-            
+
             if (subtitleCenterY <= windowHeight / 1.5) {
                 aboutSubtitle.classList.add('animate-underline');
             }
         }
-        
+
         // Image shadow enhancement on scroll
         const aboutImage = aboutSection.querySelector('.about-image-wrapper');
         if (aboutImage) {
             const imageRect = aboutImage.getBoundingClientRect();
             const distanceFromCenter = Math.abs(imageRect.top - windowHeight / 2);
             const proximityRatio = Math.max(0, 1 - (distanceFromCenter / windowHeight));
-            
+
             const shadowBlur = 20 + (proximityRatio * 20);
             const shadowOpacity = 0.2 + (proximityRatio * 0.15);
-            
+
             aboutImage.style.filter = `drop-shadow(0 ${10 + proximityRatio * 10}px ${shadowBlur}px rgba(59, 152, 151, ${shadowOpacity}))`;
         }
     });
@@ -321,19 +321,19 @@ function initAboutScrollAnimations() {
 function initParallaxTextAnimation() {
     const aboutContent = document.querySelector('.about-content');
     if (!aboutContent) return;
-    
+
     const textElements = aboutContent.querySelectorAll('p');
-    
-    window.addEventListener('scroll', function() {
+
+    window.addEventListener('scroll', function () {
         textElements.forEach((para, index) => {
             const rect = para.getBoundingClientRect();
             const isInViewport = rect.top <= window.innerHeight && rect.bottom >= 0;
-            
+
             if (isInViewport) {
                 const scrollProgress = 1 - (rect.top / window.innerHeight);
                 const maxOffset = 30;
                 const offset = Math.min(maxOffset, scrollProgress * maxOffset * 2);
-                
+
                 para.style.transform = `translateX(${offset}px)`;
                 para.style.opacity = Math.min(1, scrollProgress * 1.5);
             }
@@ -346,14 +346,14 @@ function initParallaxTextAnimation() {
    ============================================ */
 
 function initKeyboardNavigation() {
-    document.addEventListener('keydown', function(e) {
+    document.addEventListener('keydown', function (e) {
         const navLinks = document.querySelectorAll('.nav-v16 .link-3d');
         const activeLink = document.querySelector('.nav-v16 .link-3d.is-active');
-        
+
         if (!navLinks.length) return;
-        
+
         var currentIndex = Array.prototype.indexOf.call(navLinks, activeLink);
-        
+
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
             var nextIndex = (currentIndex + 1) % navLinks.length;
             if (navLinks[nextIndex]) {
@@ -376,26 +376,26 @@ function initKeyboardNavigation() {
 
 function initParallaxCards() {
     const parallaxCards = document.querySelectorAll('.parallax-card');
-    
+
     parallaxCards.forEach(card => {
         const cardWrap = card.querySelector('.card-wrap');
-        
+
         card.addEventListener('mousemove', (e) => {
             if (!cardWrap) return;
-            
+
             const rect = card.getBoundingClientRect();
             const centerX = rect.width / 2;
             const centerY = rect.height / 2;
-            
+
             const mouseX = e.clientX - rect.left;
             const mouseY = e.clientY - rect.top;
-            
+
             const rotateX = ((mouseY - centerY) / centerY) * 15;
             const rotateY = ((centerX - mouseX) / centerX) * 15;
-            
+
             cardWrap.style.transform = `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
         });
-        
+
         card.addEventListener('mouseleave', () => {
             if (!cardWrap) return;
             cardWrap.style.transform = 'rotateX(0deg) rotateY(0deg)';
@@ -409,7 +409,7 @@ function initParallaxCards() {
    Initialization on DOM Ready
    ============================================ */
 
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     // Initialize Leaflet maps if present
     initLeafletMaps();
 
@@ -418,28 +418,28 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Initialize the Topics mega dropdown before smooth scroll binds nav links.
     initTopicsMegaDropdown();
-    
+
     // Initialize smooth scroll navigation
     initSmoothScroll();
-    
+
     // Initialize lazy loading
     initLazyLoading();
-    
+
     // Initialize scroll animations
     initScrollAnimations();
-    
+
     // Initialize About section enhanced scroll animations
     initAboutScrollAnimations();
-    
+
     // Initialize parallax text animation
     initParallaxTextAnimation();
-    
+
     // Initialize keyboard navigation
     initKeyboardNavigation();
 
     // Initialize parallax cards
     initParallaxCards();
-    
+
     // Initial navbar update
     updateNavOnScroll();
 });
@@ -448,7 +448,7 @@ document.addEventListener('DOMContentLoaded', function() {
    Scroll Event Listener with Debouncing
    ============================================ */
 
-window.addEventListener('scroll', function() {
+window.addEventListener('scroll', function () {
     if (scrollTimeout) {
         window.cancelAnimationFrame(scrollTimeout);
     }
@@ -467,9 +467,9 @@ function toggleNav16() {
 }
 
 // Close mobile menu when a nav link is clicked
-document.addEventListener('DOMContentLoaded', function() {
-    document.querySelectorAll('.nav-v16 .link-3d').forEach(function(link) {
-        link.addEventListener('click', function() {
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.nav-v16 .link-3d').forEach(function (link) {
+        link.addEventListener('click', function () {
             var nav = document.querySelector('.nav-v16');
             if (nav) nav.classList.remove('nav-open');
         });
@@ -538,20 +538,38 @@ function initAnalyticsTracking() {
 }
 
 /* ============================================
-   Print Tracking
-   Fires a dataLayer event when the user prints.
-   GTM listens for 'print_article' customEvent.
+   Article engagement
+   Measure the article body's end and print preview, not reading or printing.
 ============================================ */
 
-function initPrintTracking() {
-    window.addEventListener('beforeprint', function() {
-        window.dataLayer = window.dataLayer || [];
-        window.dataLayer.push({
-            event: 'print_article',
-            page_path: window.location.pathname,
-            page_title: document.title
-        });
+function initArticleEngagement() {
+    const dataLayer = window.dataLayer;
+    const pageType = dataLayer?.find(entry => entry?.page_type)?.page_type;
+    const article = document.querySelector('.blog-content');
+    if (!article || !['series_article', 'standalone_article'].includes(pageType)) return;
+
+    if ('IntersectionObserver' in window) {
+        const end = document.createElement('span');
+        end.setAttribute('aria-hidden', 'true');
+        end.style.cssText = 'display:block;height:1px;';
+        article.append(end);
+
+        const observer = new IntersectionObserver(function (entries) {
+            if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio === 1)) return;
+            observer.disconnect();
+            end.remove();
+            dataLayer.push({ event: 'article_end_view' });
+        }, { threshold: 1 });
+        observer.observe(end);
+    }
+
+    let previewOpen = false;
+    window.addEventListener('beforeprint', function () {
+        if (previewOpen) return;
+        previewOpen = true;
+        dataLayer.push({ event: 'article_print_preview' });
     });
+    window.addEventListener('afterprint', function () { previewOpen = false; });
 }
 
 /* ============================================
@@ -573,7 +591,7 @@ function initFeedbackWidget() {
 
     // Guard: dismissed this session
     var dismissKey = 'feedback-dismiss-' + path;
-    try { if (sessionStorage.getItem(dismissKey)) return; } catch (e) {}
+    try { if (sessionStorage.getItem(dismissKey)) return; } catch (e) { }
 
     // Reason chip labels and values
     var reasons = [
@@ -603,7 +621,7 @@ function initFeedbackWidget() {
     var selectedReason = '';
 
     for (var i = 1; i <= 5; i++) {
-        (function(val) {
+        (function (val) {
             var btn = document.createElement('button');
             btn.className = 'feedback-star';
             btn.type = 'button';
@@ -612,14 +630,14 @@ function initFeedbackWidget() {
             btn.setAttribute('aria-label', val + ' star' + (val > 1 ? 's' : ''));
             btn.innerHTML = '<i class="fas fa-star"></i>';
 
-            btn.addEventListener('mouseenter', function() {
+            btn.addEventListener('mouseenter', function () {
                 var stars = starsContainer.querySelectorAll('.feedback-star');
                 for (var j = 0; j < stars.length; j++) {
                     stars[j].classList.toggle('hovered', j < val);
                 }
             });
 
-            btn.addEventListener('click', function() {
+            btn.addEventListener('click', function () {
                 selectedRating = val;
                 var stars = starsContainer.querySelectorAll('.feedback-star');
                 for (var j = 0; j < stars.length; j++) {
@@ -634,7 +652,7 @@ function initFeedbackWidget() {
         })(i);
     }
 
-    starsContainer.addEventListener('mouseleave', function() {
+    starsContainer.addEventListener('mouseleave', function () {
         var stars = starsContainer.querySelectorAll('.feedback-star');
         for (var j = 0; j < stars.length; j++) {
             stars[j].classList.remove('hovered');
@@ -646,13 +664,13 @@ function initFeedbackWidget() {
     reasonsContainer.className = 'feedback-reasons';
     reasonsContainer.setAttribute('aria-label', 'Optional: select a reason');
 
-    reasons.forEach(function(r) {
+    reasons.forEach(function (r) {
         var chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'feedback-chip';
         chip.textContent = r.label;
         chip.setAttribute('aria-pressed', 'false');
-        chip.addEventListener('click', function() {
+        chip.addEventListener('click', function () {
             var chips = reasonsContainer.querySelectorAll('.feedback-chip');
             for (var k = 0; k < chips.length; k++) {
                 chips[k].classList.remove('selected');
@@ -674,7 +692,7 @@ function initFeedbackWidget() {
     submitBtn.type = 'button';
     submitBtn.className = 'feedback-submit';
     submitBtn.textContent = 'Submit';
-    submitBtn.addEventListener('click', function() {
+    submitBtn.addEventListener('click', function () {
         if (!selectedRating) return;
 
         window.dataLayer = window.dataLayer || [];
@@ -699,12 +717,12 @@ function initFeedbackWidget() {
                 reason: selectedReason,
                 ts: new Date().toISOString()
             }));
-        } catch (e) {}
+        } catch (e) { }
 
         bar.classList.add('thank-you');
-        setTimeout(function() {
+        setTimeout(function () {
             bar.classList.remove('show');
-            setTimeout(function() { bar.remove(); }, 500);
+            setTimeout(function () { bar.remove(); }, 500);
         }, 2000);
     });
 
@@ -719,10 +737,10 @@ function initFeedbackWidget() {
     dismissBtn.className = 'feedback-dismiss';
     dismissBtn.setAttribute('aria-label', 'Dismiss feedback');
     dismissBtn.innerHTML = '&times;';
-    dismissBtn.addEventListener('click', function() {
+    dismissBtn.addEventListener('click', function () {
         bar.classList.remove('show');
-        try { sessionStorage.setItem(dismissKey, '1'); } catch (e) {}
-        setTimeout(function() { bar.remove(); }, 500);
+        try { sessionStorage.setItem(dismissKey, '1'); } catch (e) { }
+        setTimeout(function () { bar.remove(); }, 500);
     });
 
     bar.appendChild(prompt);
@@ -761,9 +779,9 @@ function initFeedbackWidget() {
 }
 
 // Initialize tracking when DOM is ready
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     initAnalyticsTracking();
-    initPrintTracking();
+    initArticleEngagement();
     initFeedbackWidget();
 });
 
@@ -779,15 +797,15 @@ function initBlogScrollFeatures() {
     const scrollToTopBtn = document.getElementById('scrollToTop');
     const categoryIndicator = document.getElementById('categoryIndicator');
     const categoryText = document.getElementById('categoryText');
-    
+
     // Only run on pages with these elements
     if (!scrollToTopBtn && !categoryIndicator) return;
-    
+
     // Auto-detect H2 sections in the article
     const h2Elements = document.querySelectorAll('.blog-content h2');
     const sections = [];
-    
-    h2Elements.forEach(function(h2) {
+
+    h2Elements.forEach(function (h2) {
         let text = h2.textContent.trim().replace(/^\d+\.\s*/, ''); // Remove leading numbers
         if (text.length > 25) {
             text = text.substring(0, 22) + '...';
@@ -797,23 +815,23 @@ function initBlogScrollFeatures() {
             name: text
         });
     });
-    
+
     // Show/hide button and update category indicator on scroll
-    window.addEventListener('scroll', function() {
+    window.addEventListener('scroll', function () {
         if (window.scrollY > 300) {
             if (scrollToTopBtn) scrollToTopBtn.classList.add('show');
-            
+
             // Update category indicator based on current section
             if (categoryIndicator && sections.length > 0) {
                 let currentSection = sections[0].name;
-                
+
                 for (let i = 0; i < sections.length; i++) {
                     const rect = sections[i].element.getBoundingClientRect();
                     if (rect.top <= 150) {
                         currentSection = sections[i].name;
                     }
                 }
-                
+
                 // Handle both formats: direct text or #categoryText span
                 if (categoryText) {
                     categoryText.textContent = currentSection;
@@ -827,10 +845,10 @@ function initBlogScrollFeatures() {
             if (categoryIndicator) categoryIndicator.classList.remove('show');
         }
     });
-    
+
     // Smooth scroll to top on click
     if (scrollToTopBtn) {
-        scrollToTopBtn.addEventListener('click', function() {
+        scrollToTopBtn.addEventListener('click', function () {
             window.scrollTo({ top: 0, behavior: 'smooth' });
         });
     }
@@ -843,62 +861,62 @@ function initBlogScrollFeatures() {
 function initSideNavTOC() {
     const tocSidenav = document.getElementById('tocSidenav');
     const tocOverlay = document.getElementById('tocOverlay');
-    
+
     // Only run on pages with TOC sidenav
     if (!tocSidenav) return;
-    
+
     // Make openNav and closeNav globally available
-    window.openNav = function() {
+    window.openNav = function () {
         tocSidenav.classList.add('open');
         if (tocOverlay) tocOverlay.classList.add('show');
         document.body.style.overflow = 'hidden';
     };
-    
-    window.closeNav = function() {
+
+    window.closeNav = function () {
         tocSidenav.classList.remove('open');
         if (tocOverlay) tocOverlay.classList.remove('show');
         document.body.style.overflow = 'auto';
     };
-    
+
     // Close on ESC key
-    document.addEventListener('keydown', function(e) {
+    document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             window.closeNav();
         }
     });
-    
+
     // Highlight active section in TOC based on scroll position
     const tocLinks = tocSidenav.querySelectorAll('a[href^="#"]');
     const sections = document.querySelectorAll('[id]');
-    
+
     function highlightActiveSection() {
         let currentSection = '';
-        
-        sections.forEach(function(section) {
+
+        sections.forEach(function (section) {
             const sectionTop = section.offsetTop;
             if (window.scrollY >= sectionTop - 200) {
                 currentSection = section.getAttribute('id');
             }
         });
-        
-        tocLinks.forEach(function(link) {
+
+        tocLinks.forEach(function (link) {
             link.classList.remove('active');
             if (link.getAttribute('href') === '#' + currentSection) {
                 link.classList.add('active');
             }
         });
     }
-    
+
     window.addEventListener('scroll', highlightActiveSection);
     highlightActiveSection(); // Initial highlight
-    
+
     // Smooth scroll for TOC links
-    tocLinks.forEach(function(link) {
-        link.addEventListener('click', function(e) {
+    tocLinks.forEach(function (link) {
+        link.addEventListener('click', function (e) {
             e.preventDefault();
             const targetId = this.getAttribute('href');
             const targetSection = document.getElementById(decodeURIComponent(targetId.slice(1)));
-            
+
             if (targetSection) {
                 const offsetTop = targetSection.offsetTop - 80; // Account for fixed navbar
                 window.scrollTo({
@@ -906,7 +924,7 @@ function initSideNavTOC() {
                     behavior: 'smooth'
                 });
             }
-            
+
             setTimeout(window.closeNav, 300);
         });
     });
@@ -919,7 +937,7 @@ function initSideNavTOC() {
 function initPrismThemeSwitcher() {
     // Check if Prism is available
     if (typeof Prism === 'undefined' || !Prism.plugins || !Prism.plugins.toolbar) return;
-    
+
     const themes = {
         'prism-theme': 'Tomorrow Night',
         'prism-default': 'Default',
@@ -928,41 +946,41 @@ function initPrismThemeSwitcher() {
         'prism-okaidia': 'Okaidia',
         'prism-solarizedlight': 'Solarized Light'
     };
-    
+
     // Load saved theme from localStorage or use default
     const savedTheme = localStorage.getItem('prism-theme') || 'prism-theme';
-    
+
     // Function to switch theme
-    window.switchPrismTheme = function(themeId) {
-        Object.keys(themes).forEach(function(id) {
+    window.switchPrismTheme = function (themeId) {
+        Object.keys(themes).forEach(function (id) {
             const link = document.getElementById(id);
             if (link) {
                 link.disabled = true;
             }
         });
-        
+
         const selectedLink = document.getElementById(themeId);
         if (selectedLink) {
             selectedLink.disabled = false;
             localStorage.setItem('prism-theme', themeId);
         }
-        
+
         // Update all dropdowns on the page
-        document.querySelectorAll('div.code-toolbar select.prism-theme-selector').forEach(function(dropdown) {
+        document.querySelectorAll('div.code-toolbar select.prism-theme-selector').forEach(function (dropdown) {
             dropdown.value = themeId;
         });
     };
-    
+
     // Apply saved theme on load
     window.switchPrismTheme(savedTheme);
-    
+
     // Register theme switcher button in Prism toolbar
-    Prism.plugins.toolbar.registerButton('theme-switcher', function(env) {
+    Prism.plugins.toolbar.registerButton('theme-switcher', function (env) {
         const select = document.createElement('select');
         select.setAttribute('aria-label', 'Select code theme');
         select.className = 'prism-theme-selector';
-        
-        Object.keys(themes).forEach(function(themeId) {
+
+        Object.keys(themes).forEach(function (themeId) {
             const option = document.createElement('option');
             option.value = themeId;
             option.textContent = themes[themeId];
@@ -971,11 +989,11 @@ function initPrismThemeSwitcher() {
             }
             select.appendChild(option);
         });
-        
-        select.addEventListener('change', function(e) {
+
+        select.addEventListener('change', function (e) {
             window.switchPrismTheme(e.target.value);
         });
-        
+
         return select;
     });
 }
@@ -1022,7 +1040,7 @@ function initMermaidDiagrams() {
 }
 
 // Initialize blog features when DOM is ready
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     initBlogScrollFeatures();
     initSideNavTOC();
     initPrismThemeSwitcher();
@@ -1042,7 +1060,7 @@ function initMultiLangWidgets() {
     if (!widgets.length) return;
 
     widgets.forEach(function (widget) {
-        var tabs   = widget.querySelectorAll('.lang-tab');
+        var tabs = widget.querySelectorAll('.lang-tab');
         var panels = widget.querySelectorAll('.lang-panel');
 
         tabs.forEach(function (tab) {
@@ -1077,7 +1095,7 @@ function initCategoryNewTab() {
     for (var i = 0; i < links.length; i++) {
         links[i].setAttribute('target', '_blank');
         links[i].setAttribute('rel', 'noopener');
-        links[i].addEventListener('click', function(e) {
+        links[i].addEventListener('click', function (e) {
             // Category hex tiles often navigate on the parent container.
             // Prevent bubbling so link clicks do not also trigger same-tab navigation.
             e.stopPropagation();
@@ -1136,8 +1154,8 @@ function initTopicsMegaDropdown() {
     dropdown.id = 'megaDropdown';
     dropdown.innerHTML =
         '<div class="mega-dropdown-header">' +
-            '<h3><i class="fas fa-compass"></i>Explore Topics</h3>' +
-            '<button class="mega-dropdown-close" id="megaClose">&times;</button>' +
+        '<h3><i class="fas fa-compass"></i>Explore Topics</h3>' +
+        '<button class="mega-dropdown-close" id="megaClose">&times;</button>' +
         '</div>' +
         '<div class="mega-dropdown-grid" data-content-placement="topics_menu">' + gridHTML + '</div>';
     backdrop.parentNode.insertBefore(dropdown, backdrop.nextSibling);
@@ -1154,7 +1172,7 @@ function initTopicsMegaDropdown() {
     }
 
     // Trigger: explicitly marked Topics links open the mega dropdown.
-    topicsLink.addEventListener('click', function(e) {
+    topicsLink.addEventListener('click', function (e) {
         e.preventDefault();
         if (dropdown.classList.contains('open')) {
             closeMega();
@@ -1170,7 +1188,7 @@ function initTopicsMegaDropdown() {
     document.getElementById('megaClose').addEventListener('click', closeMega);
 
     // Close: ESC key
-    document.addEventListener('keydown', function(e) {
+    document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') closeMega();
     });
 }
