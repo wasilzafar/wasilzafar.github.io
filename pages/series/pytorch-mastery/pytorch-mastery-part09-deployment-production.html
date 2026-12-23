@@ -14,7 +14,7 @@
     <meta property="og:description" content="Complete guide to deploying PyTorch models in production — torch.export, torch.compile, ONNX, quantization, pruning, profiling, serving, and edge deployment." />
     <meta property="og:type" content="article" />
     <meta property="article:published_time" content="2026-05-03" />
-    <meta property="article:modified_time" content="2026-11-29" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -56,7 +56,7 @@
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
 
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 9: Deployment, Optimization &amp; Best Practices — PyTorch Mastery", "description": "Master PyTorch deployment and production — torch.export, torch.compile, ONNX export, model quantization, pruning, profiling, serving, and edge deployment.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/pytorch-mastery/pytorch-mastery-part09-deployment-production.html"}, "wordCount": 5905, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-11-29"}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 9: Deployment, Optimization &amp; Best Practices — PyTorch Mastery", "description": "Master PyTorch deployment and production — torch.export, torch.compile, ONNX export, model quantization, pruning, profiling, serving, and edge deployment.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/pytorch-mastery/pytorch-mastery-part09-deployment-production.html"}, "wordCount": 5905, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-12-23"}
     </script>
 </head>
 <body>
@@ -122,7 +122,7 @@
                 <h1 class="display-4 fw-bold mb-3">Part 9: Deployment, Optimization &amp; Best Practices</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>May 3, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 29, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>30 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -331,7 +331,7 @@ traced_model.save("classifier_traced.pt")
 print("Traced model saved successfully")
 </code></pre>
 
-                        <p>Notice we call <code>model.eval()</code> before tracing — this is essential because it disables dropout and batch normalization's running statistics, ensuring the traced graph reflects inference behavior, not training behavior.</p>
+                        <p>Call <code>model.eval()</code> before tracing so the graph reflects inference behavior. Dropout stops randomly dropping activations. By default, <a href="https://docs.pytorch.org/docs/2.16/generated/torch.nn.BatchNorm2d.html">Batch Normalization</a> uses its stored running mean and variance without updating them; with <code>track_running_stats=False</code> it still uses batch statistics during evaluation. <a href="https://docs.pytorch.org/docs/2.16/notes/autograd.html#evaluation-mode-nn-module-eval">Evaluation mode does not disable autograd</a>; use <code>torch.no_grad()</code> or <code>torch.inference_mode()</code> separately when running inference.</p>
 
                         <h3>Modern alternatives: graph export and runtime optimization</h3>
                         <p><code>torch.export</code> captures an exportable graph for supported programs. <code>torch.compile</code> optimizes execution inside a PyTorch application; its first calls may include compilation overhead, so benchmark the workload before deployment.</p>
@@ -539,9 +539,15 @@ flowchart TD
 
                         <p>Dynamic quantization is the easiest quantization method — it requires <strong>no calibration data</strong> and can be applied in a single line of code. Weights are quantized to INT8 ahead of time, while activations are quantized dynamically at runtime. This works especially well for models dominated by Linear layers (transformers, LSTMs, fully connected networks).</p>
 
-<pre><code class="language-python">import torch
+<pre><code class="language-python">from copy import deepcopy
+from io import BytesIO
+
+import torch
 import torch.nn as nn
-import os
+from torchao.quantization import (
+    Int8DynamicActivationInt8WeightConfig,
+    quantize_,
+)
 
 # Define a model (simulating a small transformer-like architecture)
 class SmallModel(nn.Module):
@@ -558,43 +564,34 @@ class SmallModel(nn.Module):
     def forward(self, x):
         return self.layers(x)
 
-model = SmallModel()
-model.eval()
+model = SmallModel().float().eval()
 
-# Modern dynamic weight quantization with torchao
-from torchao.quantization import (
-    Int8DynamicActivationInt8WeightConfig,
-    quantize_,
-)
+# quantize_ changes its input in place. Keep an independent FP32 baseline.
+quantized_model = deepcopy(model)
+quantize_(quantized_model, Int8DynamicActivationInt8WeightConfig())
 
-quantize_(model, Int8DynamicActivationInt8WeightConfig())
-quantized_model = model
+def serialized_size(model):
+    with BytesIO() as buffer:
+        torch.save(model.state_dict(), buffer)
+        return buffer.tell()
 
-# Compare model sizes
-torch.save(model.state_dict(), "original.pt")
-torch.save(quantized_model.state_dict(), "quantized.pt")
-
-orig_size = os.path.getsize("original.pt") / 1024
-quant_size = os.path.getsize("quantized.pt") / 1024
-
-print(f"Original model size:  {orig_size:.1f} KB")
-print(f"Quantized model size: {quant_size:.1f} KB")
+orig_size = serialized_size(model)
+quant_size = serialized_size(quantized_model)
+print(f"Original state dict:  {orig_size / 1024:.1f} KiB")
+print(f"Quantized state dict: {quant_size / 1024:.1f} KiB")
 print(f"Compression ratio:    {orig_size / quant_size:.2f}x")
 
-# Verify outputs are close
+# Measure numerical difference on the same input (not task accuracy).
 test_input = torch.randn(1, 512)
-with torch.no_grad():
+with torch.inference_mode():
     orig_output = model(test_input)
     quant_output = quantized_model(test_input)
     diff = (orig_output - quant_output).abs().mean().item()
-    print(f"\nMean absolute difference: {diff:.6f}")
 
-# Clean up temp files
-os.remove("original.pt")
-os.remove("quantized.pt")
+print(f"Mean absolute difference: {diff:.6f}")
 </code></pre>
 
-                        <p>For new projects, use torchao's <code>quantize_()</code> API with a configuration selected for the target hardware. This example applies <code>Int8DynamicActivationInt8WeightConfig</code> to supported linear layers. Benchmark accuracy, latency, memory use and backend compatibility before production deployment. The older <code>torch.ao.quantization.quantize_dynamic()</code> API may still be encountered when maintaining legacy applications, but it is not the preferred starting point for new work.</p>
+                        <p>For new projects, use <a href="https://docs.pytorch.org/ao/stable/api_reference/generated/torchao.quantization.quantize_.html">torchao's in-place <code>quantize_()</code> API</a> with a configuration selected for the target hardware. This example applies <code>Int8DynamicActivationInt8WeightConfig</code> to supported linear layers. The size comparison measures serialized weights and related metadata, not runtime memory. The output difference on one random input is a numerical check; compare both models on representative validation data for task accuracy, and benchmark latency and memory separately on the target backend. The older <code>torch.ao.quantization.quantize_dynamic()</code> API may still be encountered when maintaining legacy applications, but it is not the preferred starting point for new work.</p>
 
                         <h3 id="static-quantization">Post-Training Static Quantization</h3>
 
@@ -713,7 +710,7 @@ for name, module in model.named_modules():
 print(f"\nFinal sparsity after making permanent: {compute_sparsity(model):.1f}%")
 </code></pre>
 
-                        <p>The <code>prune.l1_unstructured</code> call doesn't actually delete weights — it keeps the original parameter as <code>weight_orig</code> and creates a <strong>mask</strong> (<code>weight_mask</code>) that determines the effective <code>module.weight</code>. To measure actual sparsity, inspect the effective module weight or the mask rather than only the original parameters returned by <code>named_parameters()</code>. Calling <code>prune.remove</code> makes the pruning permanent by applying the mask directly to the weight and removing the reparameterization.</p>
+                        <p>As shown in the <a href="https://docs.pytorch.org/tutorials/intermediate/pruning_tutorial.html">PyTorch pruning tutorial</a>, the original parameter stays in <code>weight_orig</code>; the mask is a separate buffer. Count zeros in the effective weight to include both masked entries and weights that were already zero. Counting mask zeros alone measures the fraction masked, not total effective sparsity. Removing the pruning reparameterization leaves the masked values in the original tensor shape.</p>
 
                         <p>Compare pruning variants on the same validation set and target hardware. Record serialized artifact size, dense or sparse memory consumption, inference latency, throughput, and accuracy before and after pruning. A higher zero count is not by itself evidence of compression or acceleration.</p>
 
@@ -727,22 +724,22 @@ import torch.nn.utils.prune as prune
 
 # Create a model
 model = nn.Sequential(
-    nn.Linear(100, 64),
+    nn.Linear(100, 64, bias=False),
     nn.ReLU(),
     nn.Linear(64, 32),
     nn.ReLU(),
     nn.Linear(32, 10),
 )
 
-# Structured pruning: remove 30% of output neurons (rows) from first layer
-# based on L2 norm of each row
+# Mask 30% of the first layer's output weight rows by L2 norm.
+# No first-layer bias, so a masked row also yields zero activation.
 prune.ln_structured(model[0], name="weight", amount=0.3, n=2, dim=0)
 
-# Check which neurons were pruned
+# Count masked rows; the layer still has 64 output dimensions.
 mask = model[0].weight_mask
 neurons_kept = mask.any(dim=1).sum().item()
 neurons_pruned = (~mask.any(dim=1)).sum().item()
-print(f"Neurons kept: {neurons_kept}, pruned: {neurons_pruned}")
+print(f"Rows kept: {neurons_kept}, masked: {neurons_pruned}")
 print(f"Original shape: {model[0].weight.shape}")  # Still (64, 100)
 
 # Global pruning — prune 50% of ALL weights across the model

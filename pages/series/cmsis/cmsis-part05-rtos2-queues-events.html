@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/cmsis/cmsis-part05-rtos2-queues-events-tw.jpg" />
     <meta property="article:published_time" content="2026-03-31" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -62,7 +62,7 @@
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
 
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "CMSIS Part 5: CMSIS-RTOS2 — Message Queues &amp; Event Flags — CMSIS Mastery Series Part 5", "description": "Learn CMSIS-RTOS2 inter-thread communication with message queues and mail queues, event flag bitmask signaling, safe ISR-to-thread communication, and real-time design patterns for producer-consumer and event-loop firmware. Part 5 of 20.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/cmsis/cmsis-part05-rtos2-queues-events.html"}, "wordCount": 3352, "inLanguage": "en", "datePublished": "2026-03-31", "dateModified": "2026-11-01", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/cmsis/cmsis-part05-rtos2-queues-events-og.jpg", "width": 1200, "height": 630}}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "CMSIS Part 5: CMSIS-RTOS2 — Message Queues &amp; Event Flags — CMSIS Mastery Series Part 5", "description": "Learn CMSIS-RTOS2 inter-thread communication with message queues and mail queues, event flag bitmask signaling, safe ISR-to-thread communication, and real-time design patterns for producer-consumer and event-loop firmware. Part 5 of 20.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/cmsis/cmsis-part05-rtos2-queues-events.html"}, "wordCount": 3352, "inLanguage": "en", "datePublished": "2026-03-31", "dateModified": "2026-12-23", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/cmsis/cmsis-part05-rtos2-queues-events-og.jpg", "width": 1200, "height": 630}}
     </script>
 </head>
 <body>
@@ -164,7 +164,7 @@
                 <h1 class="display-4 fw-bold mb-3">CMSIS Part 5: CMSIS-RTOS2 — Message Queues &amp; Event Flags</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>March 31, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>26 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article">
@@ -327,47 +327,71 @@
 
                     <p>The core API is three functions: <code>osMessageQueueNew()</code> to create the queue, <code>osMessageQueuePut()</code> to send, and <code>osMessageQueueGet()</code> to receive. Both put and get accept a timeout in RTOS ticks — use <code>osWaitForever</code> for permanent blocking or <code>0</code> for a non-blocking poll.</p>
 
+                    <p><strong>Kernel ticks are not milliseconds.</strong> Use <a href="https://arm-software.github.io/CMSIS_6/latest/RTOS2/group__CMSIS__RTOS__KernelCtrl.html">the kernel tick frequency</a> to convert wall-clock durations, and keep timestamps in ticks. Save the helper below as <code>rtos_time.h</code> for the examples that include it. It rounds finite durations up to a whole tick and keeps the result below the infinite-wait sentinel.</p>
+
+                    <pre><code class="language-c">/* rtos_time.h */
+#ifndef RTOS_TIME_H
+#define RTOS_TIME_H
+
+#include "cmsis_os2.h"
+#include &lt;stdint.h&gt;
+
+static inline uint32_t ms_to_ticks(uint32_t ms)
+{
+    uint64_t ticks = ((uint64_t)ms * osKernelGetTickFreq() + 999U) / 1000U;
+    return ticks >= osWaitForever ? osWaitForever - 1U : (uint32_t)ticks;
+}
+
+#endif</code></pre>
+
+                    <p>At 250 Hz, 10 ticks nominally span 40 ms, a 10 ms request rounds to 3 ticks, and 5 seconds converts to 1,250 ticks. Tick phase and scheduling affect actual wake-up times. For periodic work, <a href="https://arm-software.github.io/CMSIS_6/latest/RTOS2/group__CMSIS__RTOS__Wait.html">use absolute tick deadlines</a> to avoid adding the task's work time to every period; a deadline must be no more than 2<sup>31</sup> − 1 ticks ahead.</p>
+
                     <pre><code class="language-c">/* ── message_queue_example.c ─────────────────────────────────────────────
  * Producer–consumer with a fixed-size message struct.
  * Demonstrates osMessageQueueNew / Put / Get with blocking timeout.
  * ──────────────────────────────────────────────────────────────────────── */
-#include "cmsis_os2.h"
-#include <stdint.h>
-#include <string.h>
+#include "rtos_time.h"
+#include &lt;string.h&gt;
 
 /* ── Message struct (must be a fixed, POD type) ─────────────────────── */
 typedef struct {
     uint8_t  sensor_id;    /* which sensor fired               */
     int16_t  raw_value;    /* ADC reading, -32768..32767       */
-    uint32_t timestamp_ms; /* osKernelGetTickCount() at capture */
+    uint32_t timestamp_ticks; /* raw kernel tick count at capture */
 } SensorMsg_t;
 
 /* ── Queue handle (global, created before threads start) ────────────── */
 static osMessageQueueId_t g_sensor_queue;
 
-/* ── Producer: simulates ADC sampling at 100 Hz ─────────────────────── */
+/* ── Producer: aims for a 10 ms sampling period ──────────────────────── */
 static void producer_thread(void *arg)
 {
     (void)arg;
     SensorMsg_t msg;
     uint32_t    sample_count = 0U;
+    const uint32_t period_ticks = ms_to_ticks(10U);
+    uint32_t next_tick = osKernelGetTickCount();
 
     for (;;) {
         /* Build a message */
         msg.sensor_id    = 0x01U;
         msg.raw_value    = (int16_t)(sample_count & 0x7FFFU); /* fake data */
-        msg.timestamp_ms = osKernelGetTickCount();
+        msg.timestamp_ticks = osKernelGetTickCount();
 
-        /* Put with 10 ms timeout — if queue is full we skip this sample */
+        /* Don't let a full queue delay the periodic producer. */
         osStatus_t status = osMessageQueuePut(g_sensor_queue, &msg,
                                               0U,   /* msg priority */
-                                              10U); /* timeout ticks */
-        if (status == osErrorTimeout) {
-            /* Queue full: consumer is too slow — log or increment overrun counter */
+                                              0U);  /* non-blocking */
+        if (status != osOK) {
+            /* Sample not queued — log or increment a drop counter */
         }
 
         sample_count++;
-        osDelay(10U); /* 10 ms → 100 Hz */
+        next_tick += period_ticks;
+        if (osDelayUntil(next_tick) != osOK) {
+            /* Missed deadline: resume from the current tick. */
+            next_tick = osKernelGetTickCount();
+        }
     }
 }
 
@@ -436,9 +460,8 @@ void ipc_init(void)
  * Zero-copy message pattern: memory pool + pointer queue.
  * Avoids copying large payloads through the queue.
  * ──────────────────────────────────────────────────────────────────────── */
-#include "cmsis_os2.h"
-#include <stdint.h>
-#include <string.h>
+#include "rtos_time.h"
+#include &lt;string.h&gt;
 
 #define POOL_BLOCKS   8U    /* maximum in-flight messages      */
 #define PAYLOAD_BYTES 128U  /* bytes per message block         */
@@ -458,8 +481,8 @@ static void net_rx_thread(void *arg)
     (void)arg;
 
     for (;;) {
-        /* Allocate a block — blocks up to 50 ms if pool exhausted */
-        NetPacket_t *pkt = osMemoryPoolAlloc(g_pkt_pool, 50U);
+        /* Wait for a block with a nominal 50 ms timeout. */
+        NetPacket_t *pkt = osMemoryPoolAlloc(g_pkt_pool, ms_to_ticks(50U));
         if (pkt == NULL) {
             /* Pool exhausted — drop incoming data, increment error counter */
             continue;
@@ -527,15 +550,14 @@ void pool_queue_init(void)
 
                     <h2><i class="fas fa-flag me-2 text-teal"></i>Event Flags</h2>
 
-                    <p>Message queues transfer data. Event flags transfer <em>signals</em>. An event flag group is a 32-bit bitmask — each bit is an independent boolean signal. Threads can set any combination of bits using <code>osEventFlagsSet()</code> and wait for any combination using <code>osEventFlagsWait()</code>. The wait call can block until <strong>any</strong> of the specified bits are set (OR mode) or until <strong>all</strong> of them are set simultaneously (AND mode).</p>
+                    <p>Message queues transfer data. Event flags transfer <em>signals</em>. <a href="https://arm-software.github.io/CMSIS_6/latest/RTOS2/group__CMSIS__RTOS__EventFlags.html">CMSIS-RTOS2 event flags</a> use a 32-bit unsigned value, but only bits 0–30 can represent application signals. Bit 31 is reserved for error indication; check your RTOS implementation for any additional restrictions. A thread can wait for <strong>any</strong> selected bit (OR) or <strong>all</strong> selected bits (AND).</p>
 
                     <p>The practical advantage over semaphores: a single event group replaces multiple semaphores when you have many independent conditions. A UI task, for example, might wait for any of: button pressed, timer expired, BLE data arrived, or sensor alert — four conditions expressed as four bits, waited with a single <code>osEventFlagsWait()</code> call with <code>osFlagsWaitAny</code>.</p>
 
                     <pre><code class="language-c">/* ── event_flags_example.c ───────────────────────────────────────────────
  * Demonstrates osEventFlagsNew, Set, and Wait with OR and AND patterns.
  * ──────────────────────────────────────────────────────────────────────── */
-#include "cmsis_os2.h"
-#include <stdint.h>
+#include "rtos_time.h"
 
 /* Bit definitions — each condition gets its own bit position */
 #define EVT_BUTTON_PRESSED  (1UL << 0)  /* bit 0 */
@@ -593,11 +615,11 @@ static void supervisor_task(void *arg)
         g_init_sync,
         EVT_INIT_A_DONE | EVT_INIT_B_DONE,
         osFlagsWaitAll,     /* ALL bits must be set before returning */
-        5000U);             /* 5-second timeout — fault if exceeded  */
+        ms_to_ticks(5000U)); /* nominal 5-second timeout */
 
     if (flags & osFlagsError) {
         /* Initialisation timed out — enter safe state or reset */
-        for (;;) { osDelay(1000U); }
+        for (;;) { osDelay(ms_to_ticks(1000U)); }
     }
 
     /* Both inits complete — start application */
@@ -607,7 +629,7 @@ static void supervisor_task(void *arg)
 static void init_a_task(void *arg)
 {
     (void)arg;
-    osDelay(200U); /* simulate hardware init time */
+    osDelay(ms_to_ticks(200U)); /* simulate hardware init time */
     osEventFlagsSet(g_init_sync, EVT_INIT_A_DONE);
     osThreadTerminate(osThreadGetId());
 }
@@ -616,7 +638,7 @@ static void init_a_task(void *arg)
 static void init_b_task(void *arg)
 {
     (void)arg;
-    osDelay(350U); /* simulate longer hardware init */
+    osDelay(ms_to_ticks(350U)); /* simulate longer hardware init */
     osEventFlagsSet(g_init_sync, EVT_INIT_B_DONE);
     osThreadTerminate(osThreadGetId());
 }
@@ -712,7 +734,7 @@ void event_flags_init(void)
  * ──────────────────────────────────────────────────────────────────────── */
 #include "cmsis_os2.h"
 #include "stm32f407xx.h"  /* device header for USART registers */
-#include <stdint.h>
+#include &lt;stdint.h&gt;
 
 typedef struct {
     uint8_t  byte;
@@ -791,30 +813,36 @@ void uart_ipc_init(void)
  * Three-thread pipeline: Sampler → Processor → Transmitter
  * Two queues connect the three stages.
  * ──────────────────────────────────────────────────────────────────────── */
-#include "cmsis_os2.h"
-#include <stdint.h>
+#include "rtos_time.h"
 
-typedef struct { int16_t raw[8]; uint32_t ts; } RawFrame_t;
-typedef struct { float   filtered[8]; uint32_t ts; } ProcessedFrame_t;
+typedef struct { int16_t raw[8]; uint32_t timestamp_ticks; } RawFrame_t;
+typedef struct { float   filtered[8]; uint32_t timestamp_ticks; } ProcessedFrame_t;
 
 static osMessageQueueId_t  g_raw_q;       /* Sampler → Processor  */
 static osMessageQueueId_t  g_proc_q;      /* Processor → Transmitter */
 static osSemaphoreId_t     g_tx_sem;      /* Transmitter DMA-complete */
 
-/* Stage 1: Sampler — acquires 8-channel ADC frame at 1 kHz */
+/* Stage 1: Sampler — targets a 1 ms frame period */
 static void sampler_task(void *arg)
 {
     (void)arg;
     RawFrame_t frame;
     uint32_t   n = 0U;
+    const uint32_t period_ticks = ms_to_ticks(1U);
+    uint32_t next_tick = osKernelGetTickCount();
 
     for (;;) {
         /* Simulate ADC read */
         for (int i = 0; i < 8; i++) { frame.raw[i] = (int16_t)(n + i); }
-        frame.ts = osKernelGetTickCount();
-        osMessageQueuePut(g_raw_q, &frame, 0U, 5U);
+        frame.timestamp_ticks = osKernelGetTickCount();
+        if (osMessageQueuePut(g_raw_q, &frame, 0U, 0U) != osOK) {
+            /* Frame not queued — record a drop without blocking the sampler. */
+        }
         n++;
-        osDelay(1U); /* 1 ms period */
+        next_tick += period_ticks;
+        if (osDelayUntil(next_tick) != osOK) {
+            next_tick = osKernelGetTickCount();
+        }
     }
 }
 
@@ -835,9 +863,9 @@ static void processor_task(void *arg)
             prev[i] = alpha * s + (1.0f - alpha) * prev[i]; /* IIR filter */
             proc.filtered[i] = prev[i];
         }
-        proc.ts = raw.ts;
+        proc.timestamp_ticks = raw.timestamp_ticks;
 
-        osMessageQueuePut(g_proc_q, &proc, 0U, 10U);
+        osMessageQueuePut(g_proc_q, &proc, 0U, ms_to_ticks(10U));
     }
 }
 
@@ -852,7 +880,7 @@ static void transmitter_task(void *arg)
 
         /* Kick DMA transfer (vendor-specific), then wait for completion */
         /* DMA_start_transfer((uint8_t*)&proc, sizeof(proc)); */
-        osSemaphoreAcquire(g_tx_sem, 100U); /* posted by DMA ISR */
+        osSemaphoreAcquire(g_tx_sem, ms_to_ticks(100U)); /* posted by DMA ISR */
     }
 }
 
@@ -912,7 +940,7 @@ void pipeline_init(void)
                             </tr>
                             <tr>
                                 <td><strong>osEventFlags</strong></td>
-                                <td>32 bits</td>
+                                <td>Up to 31 application flags</td>
                                 <td>Wait only</td>
                                 <td>Yes (Set)</td>
                                 <td>No (signals only)</td>
@@ -1083,7 +1111,7 @@ void pipeline_init(void)
                     <ul>
                         <li><strong>Message queues</strong> provide type-safe, buffered, blocking data transfer between threads — size them for worst-case burst, not average rate.</li>
                         <li><strong>Memory pools with pointer queues</strong> eliminate payload copying for large messages, giving O(1) allocation and bounded memory usage.</li>
-                        <li><strong>Event flags</strong> replace multiple semaphores with a 32-bit bitmask — use OR waits for multi-condition dispatch, AND waits for synchronisation barriers.</li>
+                        <li><strong>Event flags</strong> combine up to 31 application signals — use OR waits for multi-condition dispatch, AND waits for synchronisation barriers.</li>
                         <li><strong>ISR-to-thread communication</strong> follows one rule: do the minimum in the ISR, post to a queue or set a flag, and let the scheduler dispatch a thread to handle it — always use timeout=0 in ISR context.</li>
                         <li>The <strong>producer-consumer</strong>, <strong>event-loop</strong>, and <strong>work-queue</strong> patterns are the recurring structural elements of professional RTOS firmware — learn to recognise and apply them instinctively.</li>
                     </ul>

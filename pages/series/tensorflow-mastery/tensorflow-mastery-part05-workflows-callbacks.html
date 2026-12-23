@@ -14,7 +14,7 @@
     <meta property="og:description" content="Complete guide to TensorFlow training workflows — model.fit() options, custom training loops, built-in and custom callbacks, TensorBoard, model saving/loading, checkpointing strategies, and production training templates." />
     <meta property="og:type" content="article" />
     <meta property="article:published_time" content="2026-05-03" />
-    <meta property="article:modified_time" content="2026-11-19" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -56,7 +56,7 @@
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
 
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 5: Training Workflows & Callbacks — TensorFlow Mastery", "description": "Master TensorFlow training workflows — model.fit() deep dive, custom training loops with GradientTape, callbacks (EarlyStopping, ModelCheckpoint, TensorBoard), model saving, checkpointing, and production training templates.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/tensorflow-mastery/tensorflow-mastery-part05-workflows-callbacks.html"}, "wordCount": 3890, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-11-08"}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "Part 5: Training Workflows & Callbacks — TensorFlow Mastery", "description": "Master TensorFlow training workflows — model.fit() deep dive, custom training loops with GradientTape, callbacks (EarlyStopping, ModelCheckpoint, TensorBoard), model saving, checkpointing, and production training templates.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/tensorflow-mastery/tensorflow-mastery-part05-workflows-callbacks.html"}, "wordCount": 3890, "inLanguage": "en", "datePublished": "2026-05-03", "dateModified": "2026-12-23"}
     </script>
 </head>
 <body>
@@ -122,7 +122,7 @@
                 <h1 class="display-4 fw-bold mb-3">Part 5: Training Workflows &amp; Callbacks</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>May 3, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 19, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>25 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -517,15 +517,32 @@ print(f"Final val accuracy: {history.history['val_accuracy'][-1]:.4f}")</code></
 
                         <p>Callbacks are objects that execute at various stages of training — at the start/end of epochs, batches, or the entire training run. They let you monitor progress, save checkpoints, adjust the learning rate, and stop training early without modifying the training loop. TensorFlow provides a rich set of built-in callbacks.</p>
 
-                        <p>The EarlyStopping condition can be expressed mathematically. Training stops when:</p>
-
-                        <p>$$\text{val\_loss}_{t} > \text{val\_loss}_{\text{best}} - \delta \quad \text{for } p \text{ consecutive epochs}$$</p>
-
-                        <p>where $\delta$ is the <code>min_delta</code> threshold and $p$ is the <code>patience</code> parameter.</p>
-
                         <h3 id="early-stopping">EarlyStopping</h3>
 
-                        <p>Here is the implementation for <strong>EarlyStopping</strong>. Each code example below is self-contained and can be run independently:</p>
+                        <p>When minimizing validation loss, <a href="https://keras.io/api/callbacks/early_stopping/">Keras EarlyStopping</a> compares the current epoch's loss $L_t$ with the last qualifying best loss $L_{\text{best}}$. With a nonnegative threshold $\delta$ (<code>min_delta</code>), a decrease qualifies only if it is <strong>strictly larger</strong> than the threshold:</p>
+
+                        <p>$$L_t &lt; L_{\text{best}} - \delta \quad \text{qualifying improvement}$$</p>
+                        <p>$$L_t \geq L_{\text{best}} - \delta \quad \text{no qualifying improvement}$$</p>
+
+                        <p>The first monitored loss establishes the reference. Without a baseline, a qualifying improvement updates that reference and resets the wait counter. An epoch that fails the strict test increments the counter; training stops when that count reaches <code>patience</code>. With zero patience, the first non-improving epoch stops training, not the initial measurement.</p>
+
+                        <div class="highlight-box">
+                            <i class="fas fa-lightbulb me-2"></i>
+                            <strong>At the threshold:</strong> With a best loss of 0.500 and a minimum decrease of 0.010, the threshold is 0.490. Both 0.495 and exactly 0.490 count as no improvement; 0.489 qualifies and resets the wait counter.
+                        </div>
+
+                        <p>This pseudocode shows the check at the end of one monitored epoch, assuming no baseline or warm-up. See the Keras <a href="https://github.com/keras-team/keras/blob/master/keras/src/callbacks/monitor_callback.py">comparison</a> and <a href="https://github.com/keras-team/keras/blob/master/keras/src/callbacks/early_stopping.py">callback implementation</a> for how optional settings affect it.</p>
+
+<pre><code class="language-python"># Initialize best_loss = None, wait = 0, and stop_training = False.
+if best_loss is None or current_loss &lt; best_loss - min_delta:
+    best_loss = current_loss
+    wait = 0
+else:
+    wait += 1
+    if wait &gt;= patience:
+        stop_training = True</code></pre>
+
+                        <p>Here is a self-contained training example using the built-in callback:</p>
 
 <pre><code class="language-python">import tensorflow as tf
 import numpy as np
@@ -544,26 +561,26 @@ model = tf.keras.Sequential([
 ])
 model.compile(optimizer='adam', loss='binary_crossentropy', metrics=['accuracy'])
 
-# EarlyStopping: Stop when val_loss doesn't improve for 5 epochs
+# EarlyStopping: Stop after 5 epochs without a qualifying decrease.
 early_stop = tf.keras.callbacks.EarlyStopping(
     monitor='val_loss',            # Metric to watch
     patience=5,                     # Epochs with no improvement before stopping
-    min_delta=1e-4,                # Minimum change to qualify as improvement
-    restore_best_weights=True,     # Roll back to best epoch's weights
+    min_delta=1e-4,                # A decrease must be strictly larger
+    restore_best_weights=True,     # Restore weights from the last qualifying best
     verbose=1,                     # Print when stopping
     mode='min'                     # 'min' for loss, 'max' for accuracy
 )
 
 history = model.fit(
     X_train, y_train,
-    epochs=100,  # Set high — EarlyStopping will terminate
+    epochs=100,  # Upper limit; the callback may stop sooner
     validation_data=(X_val, y_val),
     callbacks=[early_stop],
     verbose=0
 )
 
-print(f"Stopped at epoch: {len(history.history['loss'])}")
-print(f"Best val_loss: {min(history.history['val_loss']):.4f}")</code></pre>
+print(f"Epochs run: {len(history.history['loss'])}")
+print(f"Lowest observed val_loss: {min(history.history['val_loss']):.4f}")</code></pre>
 
                         <h3 id="model-checkpoint">ModelCheckpoint &amp; ReduceLROnPlateau</h3>
 

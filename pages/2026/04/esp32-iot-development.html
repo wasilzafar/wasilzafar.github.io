@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/2026/04/esp32-iot-development-tw.jpg" />
     <meta property="article:published_time" content="2026-04-01" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
     <title>ESP32 & IoT Development - Wasil Zafar</title>
@@ -45,7 +45,7 @@
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "ESP32 & IoT Development", "description": "Build connected IoT devices with ESP32 — WiFi and BLE connectivity, MQTT messaging, ESP-IDF and Arduino frameworks, sensor integration, deep sleep power management, OTA firmware updates, and cloud platform integration with AWS IoT and Home Assistant.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/2026/04/esp32-iot-development.html"}, "wordCount": 4831, "inLanguage": "en", "datePublished": "2026-04-01", "dateModified": "2026-11-01", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/2026/04/esp32-iot-development-og.jpg", "width": 1200, "height": 630}}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "ESP32 & IoT Development", "description": "Build connected IoT devices with ESP32 — WiFi and BLE connectivity, MQTT messaging, ESP-IDF and Arduino frameworks, sensor integration, deep sleep power management, OTA firmware updates, and cloud platform integration with AWS IoT and Home Assistant.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/2026/04/esp32-iot-development.html"}, "wordCount": 4831, "inLanguage": "en", "datePublished": "2026-04-01", "dateModified": "2026-12-23", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/2026/04/esp32-iot-development-og.jpg", "width": 1200, "height": 630}}
     </script>
 </head>
 <body>
@@ -99,7 +99,7 @@
                 <h1 class="display-4 fw-bold mb-3">ESP32 & IoT Development</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>April 1, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>55 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -582,11 +582,15 @@ static const struct ble_gatt_svc_def gatt_svcs[] = {
 
 <pre><code class="language-c">/* MQTT client with TLS, LWT, and automatic reconnection */
 
+#include &lt;string.h&gt;
 #include "mqtt_client.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_tls.h"
 
 static const char *TAG = "mqtt";
+static const char reboot_topic[] = "device/esp32-001/cmd/reboot";
+static const char reboot_payload[] = "reboot";
 
 /* Embed the CA certificate at compile time */
 extern const uint8_t ca_cert_pem_start[] asm("_binary_ca_cert_pem_start");
@@ -601,19 +605,22 @@ static void mqtt_event_handler(void *args, esp_event_base_t base,
     switch (event_id) {
     case MQTT_EVENT_CONNECTED:
         ESP_LOGI(TAG, "Connected to MQTT broker");
-        /* Subscribe to command topics */
-        esp_mqtt_client_subscribe(client, "device/esp32-001/cmd/#", 1);
+        /* Subscribe only to the command this device handles */
+        esp_mqtt_client_subscribe(client, reboot_topic, 1);
         /* Publish online status (retained) */
         esp_mqtt_client_publish(client, "device/esp32-001/status",
                                 "online", 0, 1, 1);
         break;
 
     case MQTT_EVENT_DATA:
-        ESP_LOGI(TAG, "Received: topic=%.*s data=%.*s",
-                 event->topic_len, event->topic,
-                 event->data_len, event->data);
-        /* Handle commands */
-        if (strstr(event->topic, "/cmd/reboot")) {
+        /* Accept only a complete, non-retained command with exact bytes. */
+        if (!event->retain &amp;&amp; event->current_data_offset == 0 &amp;&amp;
+            event->data_len == event->total_data_len &amp;&amp;
+            event->topic != NULL &amp;&amp; event->data != NULL &amp;&amp;
+            event->topic_len == (int)(sizeof(reboot_topic) - 1) &amp;&amp;
+            event->data_len == (int)(sizeof(reboot_payload) - 1) &amp;&amp;
+            memcmp(event->topic, reboot_topic, sizeof(reboot_topic) - 1) == 0 &amp;&amp;
+            memcmp(event->data, reboot_payload, sizeof(reboot_payload) - 1) == 0) {
             ESP_LOGW(TAG, "Reboot command received!");
             esp_restart();
         }
@@ -660,6 +667,9 @@ void mqtt_app_start(void)
 }
 </code></pre>
 
+                            <p><a href="https://docs.espressif.com/projects/esp-mqtt/en/latest/esp32/#events">ESP-MQTT</a> supplies lengths for topic and payload buffers; neither buffer needs a null terminator. Large publishes can arrive in fragments, with the topic present only in the first event. This example accepts only the complete <code>reboot</code> payload in a single event. To support longer commands, reassemble and validate them before acting.</p>
+                            <p>Restrict command-topic publishes to authorized operators in the broker's topic ACLs. Never publish reboot commands as retained messages; the device's retained-message check is not a substitute for publisher and broker policy. QoS 1 can deliver duplicates, so a production command protocol should carry a command ID and persist deduplication state across reboots before applying the command.</p>
+
                             <h3>Home Assistant Auto-Discovery</h3>
 
 <pre><code class="language-json">{
@@ -694,56 +704,83 @@ void mqtt_app_start(void)
 
                             <h3>I2C BME280 with ESP-IDF</h3>
 
+                            <p>This example uses the <a href="https://docs.espressif.com/projects/esp-idf/en/v5.2/esp32/api-reference/peripherals/i2c.html">I2C master bus/device driver</a> introduced in ESP-IDF 5.2. Connect external pull-ups on SDA and SCL and use the address selected by your board (typically <code>0x76</code> or <code>0x77</code>). In ESP-IDF versions that split the drivers into separate components, declare <code>esp_driver_i2c</code> as a component dependency.</p>
+
 <pre><code class="language-c">/* BME280 I2C driver for ESP-IDF */
 
-#include "driver/i2c.h"
+#include &lt;inttypes.h&gt;
+#include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
-#define I2C_MASTER_NUM    I2C_NUM_0
 #define I2C_SDA_GPIO      21
 #define I2C_SCL_GPIO      22
 #define I2C_FREQ_HZ       400000
 #define BME280_ADDR       0x76
+#define I2C_TIMEOUT_MS    100
 
 static const char *TAG = "bme280";
 
-esp_err_t i2c_master_init(void)
+i2c_master_dev_handle_t bme280_init(void)
 {
-    i2c_config_t conf = {
-        .mode = I2C_MODE_MASTER,
+    const i2c_master_bus_config_t bus_config = {
+        .i2c_port = 0,
         .sda_io_num = I2C_SDA_GPIO,
         .scl_io_num = I2C_SCL_GPIO,
-        .sda_pullup_en = GPIO_PULLUP_ENABLE,
-        .scl_pullup_en = GPIO_PULLUP_ENABLE,
-        .master.clk_speed = I2C_FREQ_HZ,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
     };
-    ESP_ERROR_CHECK(i2c_param_config(I2C_MASTER_NUM, &amp;conf));
-    return i2c_driver_install(I2C_MASTER_NUM, conf.mode, 0, 0, 0);
+    const i2c_device_config_t device_config = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = BME280_ADDR,
+        .scl_speed_hz = I2C_FREQ_HZ,
+    };
+
+    /* This example keeps the bus and sensor installed for the app's lifetime. */
+    i2c_master_bus_handle_t bus;
+    i2c_master_dev_handle_t sensor;
+    ESP_ERROR_CHECK(i2c_new_master_bus(&amp;bus_config, &amp;bus));
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &amp;device_config, &amp;sensor));
+    return sensor;
 }
 
-esp_err_t bme280_read_raw(int32_t *temp, int32_t *press, int32_t *humid)
+esp_err_t bme280_read_raw(i2c_master_dev_handle_t sensor,
+                        int32_t *temp, int32_t *press, int32_t *humid)
 {
     uint8_t data[8];
-    uint8_t reg = 0xF7;
+    const uint8_t reg = 0xF7;
+    const uint8_t ctrl_hum[] = {0xF2, 0x01};  /* Humidity x1 */
+    const uint8_t ctrl_meas[] = {0xF4, 0x25}; /* Temperature/pressure x1, forced */
 
-    /* Trigger measurement: forced mode, oversample x1 */
-    uint8_t ctrl_meas[] = {0xF4, 0x25};
-    i2c_master_write_to_device(I2C_MASTER_NUM, BME280_ADDR,
-                                ctrl_meas, 2, pdMS_TO_TICKS(100));
+    /* Humidity oversampling takes effect after the ctrl_meas write. */
+    esp_err_t err = i2c_master_transmit(sensor, ctrl_hum, sizeof(ctrl_hum), I2C_TIMEOUT_MS);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = i2c_master_transmit(sensor, ctrl_meas, sizeof(ctrl_meas), I2C_TIMEOUT_MS);
+    if (err != ESP_OK) {
+        return err;
+    }
     vTaskDelay(pdMS_TO_TICKS(50)); /* Wait for measurement */
 
-    /* Read 8 bytes starting from 0xF7 */
-    i2c_master_write_read_device(I2C_MASTER_NUM, BME280_ADDR,
-                                  &amp;reg, 1, data, 8, pdMS_TO_TICKS(100));
+    err = i2c_master_transmit_receive(sensor, &amp;reg, sizeof(reg),
+                                      data, sizeof(data), I2C_TIMEOUT_MS);
+    if (err != ESP_OK) {
+        return err;
+    }
 
     *press = (data[0] &lt;&lt; 12) | (data[1] &lt;&lt; 4) | (data[2] &gt;&gt; 4);
     *temp  = (data[3] &lt;&lt; 12) | (data[4] &lt;&lt; 4) | (data[5] &gt;&gt; 4);
     *humid = (data[6] &lt;&lt; 8)  | data[7];
 
-    ESP_LOGI(TAG, "Raw: T=%ld P=%ld H=%ld", *temp, *press, *humid);
+    ESP_LOGI(TAG, "Raw: T=%" PRId32 " P=%" PRId32 " H=%" PRId32, *temp, *press, *humid);
     return ESP_OK;
 }
 </code></pre>
+
+                            <p>Initialize the bus once and serialize measurements for this sensor. Check the return value before using any output: when a transaction fails, the function returns the driver error and leaves all three output values unchanged. The registers contain raw ADC values; use the compensation procedure and factory calibration coefficients in the <a href="https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf">BME280 datasheet</a> to convert them into physical units.</p>
 
                             <h3>One-Wire DS18B20 Temperature Sensor</h3>
 
@@ -839,6 +876,9 @@ void ds18b20_task(void *pvParameters)
 
 <pre><code class="language-c">/* Deep sleep example: wake every 5 minutes, read sensor, publish MQTT */
 
+#include &lt;math.h&gt;
+#include &lt;stdbool.h&gt;
+#include "esp_attr.h"
 #include "esp_sleep.h"
 #include "esp_log.h"
 #include "driver/rtc_io.h"
@@ -847,13 +887,13 @@ void ds18b20_task(void *pvParameters)
 
 /* RTC memory survives deep sleep */
 RTC_DATA_ATTR static int boot_count = 0;
-RTC_DATA_ATTR static float last_temperature = 0.0;
+RTC_DATA_ATTR static bool has_published = false;
+RTC_DATA_ATTR static float last_published_temp = 0.0f;
 
 void app_main(void)
 {
     boot_count++;
-    ESP_LOGI("main", "Boot count: %d (last temp: %.1f C)",
-             boot_count, last_temperature);
+    ESP_LOGI("main", "Boot count: %d", boot_count);
 
     /* Determine wake cause */
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
@@ -869,15 +909,15 @@ void app_main(void)
         break;
     }
 
-    /* Read sensor */
-    float temperature = read_bme280_temperature(); /* Your sensor read */
-    last_temperature = temperature;
-
-    /* Connect WiFi and publish (only if data changed significantly) */
-    if (boot_count == 1 ||
-        fabs(temperature - last_temperature) > 0.5) {
-        wifi_init_sta("MySSID", "MyPassword");
-        mqtt_publish_temperature(temperature);
+    /* Application helper: compensated Celsius, or NAN on read failure. */
+    float temperature = read_bme280_temperature();
+    if (isfinite(temperature) &amp;&amp;
+        (!has_published || fabsf(temperature - last_published_temp) &gt; 0.5f)) {
+        wifi_init_sta("MySSID", "MyPassword"); /* Supply your Wi-Fi credentials */
+        if (mqtt_publish_temperature_confirmed(temperature)) {
+            last_published_temp = temperature;
+            has_published = true;
+        }
         wifi_disconnect();
     }
 
@@ -897,6 +937,8 @@ void app_main(void)
     /* Execution never reaches here */
 }
 </code></pre>
+
+                            <p><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/sleep_modes.html">RTC memory</a> retains the last acknowledged reading across deep sleep, not across power loss. Comparing with that reading lets small changes accumulate until the difference exceeds 0.5 &deg;C. Implement <code>mqtt_publish_temperature_confirmed()</code> with a bounded wait for <code>MQTT_EVENT_PUBLISHED</code> matching the message ID of a QoS 1 publish; the publish call returning an ID does not itself confirm delivery to the broker. If the read or publish fails, leave the baseline unchanged so the device can try again on a later wake.</p>
 
                             <h3>Battery Life Calculator</h3>
 

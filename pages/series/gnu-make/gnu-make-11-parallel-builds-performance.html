@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/gnu-make/gnu-make-11-parallel-builds-performance-tw.jpg" />
     <meta property="article:published_time" content="2026-02-27" />
-    <meta property="article:modified_time" content="2026-11-18" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -44,7 +44,7 @@
 
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "GNU Make Mastery Part 11: Parallel Builds & Performance", "description": "Maximize GNU Make build speed with make -j, the jobserver protocol, lazy vs immediate expansion, and techniques for detecting and fixing race conditions in parallel Makefiles.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/gnu-make/gnu-make-11-parallel-builds-performance.html"}, "wordCount": 1308, "inLanguage": "en", "datePublished": "2026-02-27", "dateModified": "2026-11-18", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/gnu-make/gnu-make-11-parallel-builds-performance-og.jpg", "width": 1200, "height": 630}}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "GNU Make Mastery Part 11: Parallel Builds & Performance", "description": "Maximize GNU Make build speed with make -j, the jobserver protocol, lazy vs immediate expansion, and techniques for detecting and fixing race conditions in parallel Makefiles.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/gnu-make/gnu-make-11-parallel-builds-performance.html"}, "wordCount": 1308, "inLanguage": "en", "datePublished": "2026-02-27", "dateModified": "2026-12-23", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/gnu-make/gnu-make-11-parallel-builds-performance-og.jpg", "width": 1200, "height": 630}}
     </script>
 </head>
 <body>
@@ -104,7 +104,7 @@
                 <h1 class="display-4 fw-bold mb-3">GNU Make Mastery Part 11: Parallel Builds &amp; Performance</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>February 27, 2026</span>
-                <span><i class="fas fa-edit me-2"></i>Updated November 18, 2026</span>
+                <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>18 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -248,7 +248,7 @@
                     <h3 id="j-flag">The <code>-j</code> Flag</h3>
                     <pre><code class="language-bash">make -j4          # run at most 4 jobs simultaneously
 make -j           # unlimited jobs (usually bad — can starve system)
-make -j$(nproc)   # set jobs = number of logical CPU cores (recommended)</code></pre>
+make -j"$(nproc)" # Linux: start with the number of available processing units</code></pre>
 
                         <figure class="article-figure">
                             <img src="../../../images/series/gnu-make/parallel-build-job-distribution.webp" alt="Diagram showing make -j parallelism distributing compilation jobs across multiple CPU cores simultaneously" loading="lazy"
@@ -256,14 +256,11 @@ make -j$(nproc)   # set jobs = number of logical CPU cores (recommended)</code><
                             <figcaption>Parallel builds distribute independent compilation jobs across available CPU cores using the -j flag</figcaption>
                         </figure>
 
-                    <h3 id="nproc">Auto-detect CPU Count in Makefile</h3>
-                    <pre><code class="language-makefile"># Detect CPU count portably (Linux nproc, macOS sysctl)
-NPROC := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
-
-# Offer a convenience target:
-.PHONY: fast
-fast:
-	$(MAKE) -j$(NPROC) all</code></pre>
+                    <h3 id="nproc">Auto-detect CPU Count at the Command Line</h3>
+                    <pre><code class="language-bash"># Choose the job limit once: nproc on Linux, sysctl on macOS
+jobs=$(nproc 2&gt;/dev/null || sysctl -n hw.ncpu 2&gt;/dev/null || printf '%s\n' 1)
+make -j"$jobs" all</code></pre>
+                    <p>Run this from the shell as the outermost build, not inside a recipe. Recursive Make invocations should inherit that job limit. Choose a lower value if the compiler or linker runs out of memory under load.</p>
                 </div>
 
                 <div id="sample-files" class="blog-content mt-5">
@@ -323,22 +320,27 @@ void parse_line(const char *line);
 void parse_line(const char *line) {
     printf("Parsing: %s\n", line);
 }</code></pre>
+                </div>
 
+                <div id="jobserver" class="blog-content mt-5">
+                    <h2><i class="fas fa-tasks me-2 text-teal"></i>The Jobserver Protocol</h2>
                     <h3 id="jobserver-how">How Tokens Work</h3>
-                    <p>When you run <code>make -j8</code>, Make creates a pipe (the <em>jobserver</em>) pre-loaded with 7 tokens (one job slot is kept by the top-level Make itself). Each time Make wants to run a recipe in parallel, it reads one token from the pipe. When the recipe finishes, it writes the token back. This ensures the total number of running jobs never exceeds <code>-j</code>.</p>
+                    <p>With <code>make -j8</code>, the <a href="https://www.gnu.org/software/make/manual/html_node/Job-Slots.html">jobserver</a> coordinates eight slots across cooperating Make processes. Each Make can start one job in its implicit slot; it acquires a shared slot for each additional job and returns that slot when the job finishes. A recursive Make's implicit slot is the one its parent assigned to the recursive recipe, not an extra slot.</p>
+                    <p>GNU Make 4.4 introduced a named FIFO as the default transport where supported on POSIX. An anonymous pipe remains available, and native Windows builds use a named semaphore. On POSIX builds of GNU Make 4.4 or newer that support both styles, choose one at the top level:</p>
+                    <pre><code class="language-bash">make -j8 --jobserver-style=fifo
+make -j8 --jobserver-style=pipe</code></pre>
 
                     <h3 id="jobserver-submakes">Sub-makes Must Use <code>$(MAKE)</code></h3>
-                    <pre><code class="language-makefile"># WRONG — spawns a new make with its own -j limit, ignores jobserver:
-subdir:
-	make -C subdir    # do NOT use bare 'make'
+                    <pre><code class="language-makefile">.PHONY: all subdir
+all: subdir
 
-# CORRECT — child inherits parent's jobserver:
+# No -j here: the child shares the parent's jobserver.
 subdir:
 	$(MAKE) -C subdir</code></pre>
 
                     <div class="highlight-box">
                         <i class="fas fa-exclamation-triangle me-2"></i>
-                        <strong>Warning:</strong> If a recipe calls <code>$(MAKE)</code> but the parent didn't pass <code>-j</code>, the child still runs serially. The jobserver is only active when the top-level make was started with <code>-j N</code>.
+                        <strong>Warning:</strong> Use <code>$(MAKE)</code> so GNU Make recognizes the recursive recipe (especially important with the pipe jobserver). Passing a new <code>-jN</code> to a sub-make can replace the inherited jobserver with an independent limit and oversubscribe the machine. See <a href="https://www.gnu.org/software/make/manual/html_node/Options_002fRecursion.html">Communicating Options to a Sub-make</a>.
                     </div>
                 </div>
 

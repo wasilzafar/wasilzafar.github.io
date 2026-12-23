@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/2026/04/restful-api-design-patterns-tw.jpg" />
     <meta property="article:published_time" content="2026-04-01" />
-    <meta property="article:modified_time" content="2026-11-19" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -57,7 +57,7 @@
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
 
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "RESTful API Design Patterns", "description": "Design production-grade REST APIs — master resource modeling, HTTP methods and status codes, authentication schemes, versioning strategies, pagination, rate limiting, error handling, HATEOAS, and OpenAPI documentation.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/2026/04/restful-api-design-patterns.html"}, "wordCount": 4281, "inLanguage": "en", "datePublished": "2026-04-01", "dateModified": "2026-11-01", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/2026/04/restful-api-design-patterns-og.jpg", "width": 1200, "height": 630}}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "RESTful API Design Patterns", "description": "Design production-grade REST APIs — master resource modeling, HTTP methods and status codes, authentication schemes, versioning strategies, pagination, rate limiting, error handling, HATEOAS, and OpenAPI documentation.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/2026/04/restful-api-design-patterns.html"}, "wordCount": 4281, "inLanguage": "en", "datePublished": "2026-04-01", "dateModified": "2026-12-23", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/2026/04/restful-api-design-patterns-og.jpg", "width": 1200, "height": 630}}
     </script>
 </head>
 <body>
@@ -119,7 +119,7 @@
                 <h1 class="display-4 fw-bold mb-3">RESTful API Design Patterns</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>April 1, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 19, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>50 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -511,57 +511,102 @@ curl https://api.example.com/v1/users?api_key=sk_live_abc123def456</code></pre>
 
                             <h3>OAuth 2.0 Authorization Code Flow</h3>
 
-<pre><code class="language-bash"># Step 1: Redirect user to authorization server
-# Browser navigates to:
-https://auth.example.com/authorize?
-  response_type=code&
-  client_id=your_client_id&
-  redirect_uri=https://yourapp.com/callback&
-  scope=read:users write:users&
-  state=random_csrf_token
+                            <p><a href="https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1">RFC 9700</a> requires PKCE for public clients using the authorization code grant and recommends it for confidential clients. This example shows a public client: it has no embedded client secret. Confidential clients still authenticate to the token endpoint as configured by their provider; PKCE does not replace that authentication.</p>
 
-# Step 2: User grants permission, auth server redirects to callback
-# https://yourapp.com/callback?code=AUTH_CODE_HERE&state=random_csrf_token
+<pre><code class="language-javascript">// Node.js: authorization code flow with PKCE (one configured issuer)
+const { randomBytes, createHash } = require('node:crypto');
+const clientId = 'your_public_client_id';
+const redirectUri = 'https://yourapp.com/callback'; // Exact registered URI
 
-# Step 3: Exchange authorization code for access token
-curl -X POST https://auth.example.com/token \
-  -d "grant_type=authorization_code" \
-  -d "code=AUTH_CODE_HERE" \
-  -d "client_id=your_client_id" \
-  -d "client_secret=your_client_secret" \
-  -d "redirect_uri=https://yourapp.com/callback"
+function beginAuthorization() {
+    const verifier = randomBytes(32).toString('base64url');
+    const state = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
 
-# Step 4: Use the access token
-curl -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
-     https://api.example.com/v1/users</code></pre>
+    const url = new URL('https://auth.example.com/authorize');
+    url.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        scope: 'read:users write:users',
+        state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256'
+    }).toString();
+
+    return { url, transaction: { verifier, state } };
+}
+
+// Call only on the registered callback, with the original session's transaction.
+async function exchangeCode(callbackUrl, transaction) {
+    const params = new URL(callbackUrl).searchParams;
+    const code = params.get('code');
+    if (!transaction || params.get('state') !== transaction.state ||
+        params.has('error') || !code) {
+        throw new Error('Invalid authorization callback');
+    }
+
+    const response = await fetch('https://auth.example.com/token', {
+        method: 'POST',
+        redirect: 'error',
+        body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            code,
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            code_verifier: transaction.verifier
+        })
+    });
+    if (!response.ok) throw new Error('Token exchange failed');
+    return response.json();
+}</code></pre>
+
+                            <p>Generate a fresh verifier with a cryptographically secure random generator for each attempt, as specified in <a href="https://www.rfc-editor.org/rfc/rfc7636.html#section-4">RFC 7636</a>. Store the transaction in short-lived storage bound to the initiating session before opening the authorization URL. On callback, take that transaction once; send only the challenge in the authorization request and the original verifier to the token endpoint. Use the resulting access token in the API's <code>Authorization: Bearer</code> header over HTTPS.</p>
 
                             <h3>JWT (JSON Web Tokens)</h3>
 
-<pre><code class="language-javascript">// JWT structure: header.payload.signature
-// Example payload:
-{
+                            <p>A signed JWT has three parts: header, payload, and signature. This example access-token payload includes the issuer, audience, and expiration that the API expects:</p>
+
+<pre><code class="language-json">{
     "sub": "user_42",
-    "name": "Wasil Zafar",
-    "role": "admin",
-    "iat": 1711929600,   // issued at
-    "exp": 1711933200    // expires in 1 hour
+    "iss": "https://auth.example.com/",
+    "aud": "https://api.example.com",
+    "scope": "read:users",
+    "iat": 1711929600,
+    "exp": 1711933200
+}</code></pre>
+
+<pre><code class="language-javascript">// Resource server: verify access tokens from a configured RS256 issuer.
+const jwt = require('jsonwebtoken');
+const { JWT_PUBLIC_KEY, JWT_ISSUER, JWT_AUDIENCE } = process.env;
+
+if (!JWT_PUBLIC_KEY || !JWT_ISSUER || !JWT_AUDIENCE) {
+    throw new Error('Configure the trusted JWT key, issuer, and audience');
 }
 
-// Server-side: verify and decode JWT
-const jwt = require('jsonwebtoken');
-
 function authenticateToken(req, res, next) {
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1]; // "Bearer TOKEN"
+    const token = req.get('Authorization')?.match(/^Bearer +(\S+)$/i)?.[1];
 
-    if (!token) return res.status(401).json({ error: 'Token required' });
+    if (!token) {
+        return res.set('WWW-Authenticate', 'Bearer')
+            .status(401).json({ error: 'Bearer token required' });
+    }
 
-    jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
-        if (err) return res.status(403).json({ error: 'Invalid token' });
-        req.user = user;
+    jwt.verify(token, JWT_PUBLIC_KEY, {
+        algorithms: ['RS256'],
+        issuer: JWT_ISSUER,
+        audience: JWT_AUDIENCE
+    }, (err, claims) => {
+        if (err || !Number.isFinite(claims?.exp) || typeof claims?.sub !== 'string') {
+            return res.set('WWW-Authenticate', 'Bearer error="invalid_token"')
+                .status(401).json({ error: 'Invalid or expired token' });
+        }
+        req.user = claims;
         next();
     });
 }</code></pre>
+
+                            <p>Under <a href="https://www.rfc-editor.org/rfc/rfc6750.html#section-3.1">RFC 6750</a>, a rejected or expired bearer token gets <code>401</code> with an <code>invalid_token</code> challenge. Check scopes separately after verification: a valid token without the required scope gets <code>403</code> with <code>Bearer error="insufficient_scope"</code>. Choose the allowed algorithm, trusted verification key, issuer, and audience from your application configuration, not from claims in the incoming token. See <a href="https://www.rfc-editor.org/rfc/rfc8725.html#section-3">JWT Best Current Practices</a>.</p>
 
                             <h3>Comparison Table</h3>
 
@@ -908,26 +953,26 @@ app.post('/api/v1/users', async (req, res, next) => {
 
                             <h3>HTTP Headers for Rate Limiting</h3>
 
-<pre><code class="language-bash"># Standard rate limit headers (draft-ietf-httpapi-ratelimit-headers)
+                            <p><code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code>, and <code>X-RateLimit-Reset</code> are legacy conventions, not standardized HTTP fields. Their units can vary by API. <a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3">RFC 9110 defines <code>Retry-After</code></a>: a server can use it on a throttled response to give clients a delay in seconds or an HTTP date.</p>
+
+                            <p>The <a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers-12/">IETF RateLimit work</a> is still an Internet-Draft. Revision <code>-12</code> uses <code>RateLimit-Policy</code> for the quota policy and <code>RateLimit</code> with <code>a</code> for available quota and optional <code>w</code> for the effective window. The Express example below implements the middleware's <a href="https://express-rate-limit.mintlify.app/reference/configuration#standardheaders">older <code>draft-8</code> format</a>, where <code>r</code> is the remaining quota and <code>t</code> is the reset delay in seconds. Document the format your API actually emits.</p>
+
+<pre><code class="language-text"># Example draft-8 headers for the "api" policy:
 HTTP/1.1 200 OK
-X-RateLimit-Limit: 1000           # Maximum requests per window
-X-RateLimit-Remaining: 742        # Requests remaining in current window
-X-RateLimit-Reset: 1711933200     # Unix timestamp when window resets
-Retry-After: 30                   # Seconds to wait (only on 429 responses)
+RateLimit-Policy: "api"; q=1000; w=3600; pk=:YWJjZGVmZ2g=:
+RateLimit: "api"; r=742; t=300
 
 # When rate limit is exceeded:
 HTTP/1.1 429 Too Many Requests
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 0
-X-RateLimit-Reset: 1711933200
+RateLimit-Policy: "api"; q=1000; w=3600; pk=:YWJjZGVmZ2g=:
+RateLimit: "api"; r=0; t=30
 Retry-After: 30
 Content-Type: application/json
 
 {
     "error": {
         "code": "RATE_LIMIT_EXCEEDED",
-        "message": "You have exceeded the rate limit of 1000 requests per hour.",
-        "retry_after": 30
+        "message": "Too many requests. Please try again later."
     }
 }</code></pre>
 
@@ -937,7 +982,8 @@ const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const apiLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,  // 1 hour
     limit: 1000,                // 1000 requests per window per identity
-    standardHeaders: 'draft-8', // Return standard RateLimit headers
+    identifier: 'api',
+    standardHeaders: 'draft-8', // Emit the middleware's draft-8 format
     legacyHeaders: false,
     message: {
         error: {
@@ -958,9 +1004,12 @@ const apiLimiter = rateLimit({
     }
 });
 
-app.use('/api/', apiLimiter);</code></pre>
+// Supply your credential verifier before the limiter reads req.auth.
+app.use('/api/', authenticateApiKeyIfPresent, apiLimiter);</code></pre>
 
-                            <p class="mt-3">The <code>req.auth.apiKeyId</code> property is illustrative and must be populated by trusted authentication middleware; do not treat an arbitrary client-supplied header as an authenticated identity. The <code>ipKeyGenerator</code> fallback applies the library's IPv6-aware subnet handling.</p>
+                            <p class="mt-3"><code>authenticateApiKeyIfPresent</code> stands for your application's credential verifier. It sets <code>req.auth.apiKeyId</code> to a server-issued ID only after successful validation, rejects invalid credentials, and leaves the identity unset when no key is supplied. The limiter then falls back to an IPv6-aware IP bucket for anonymous traffic. Rate limiting does not grant access to protected routes.</p>
+
+                            <p>In production, add a separate IP or edge limit <em>before</em> credential verification so rejected requests also consume quota. Use a shared rate-limit store when requests can reach multiple application instances. Behind a reverse proxy, <a href="https://expressjs.com/en/guide/behind-proxies/">configure Express's proxy trust</a> to match the deployment before using the client IP for enforcement.</p>
                         </div>
 
                         <!-- ═══════════════════════════════════════════════════════

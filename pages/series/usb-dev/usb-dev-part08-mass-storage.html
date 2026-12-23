@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/usb-dev/usb-dev-part08-mass-storage-tw.jpg" />
     <meta property="article:published_time" content="2026-03-31" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -62,7 +62,7 @@
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
 
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "USB Mass Storage — USB Development Mastery Series Part 8", "description": "Implement USB Mass Storage Class (MSC) with TinyUSB — understand BBB protocol, SCSI transparent command set, LUN design, FATFS integration, SD card backend, read10/write10 callbacks, and media-change notification.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/usb-dev/usb-dev-part08-mass-storage.html"}, "wordCount": 6396, "inLanguage": "en", "datePublished": "2026-03-31", "dateModified": "2026-11-01", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/usb-dev/usb-dev-part08-mass-storage-og.jpg", "width": 1200, "height": 630}}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "USB Mass Storage — USB Development Mastery Series Part 8", "description": "Implement USB Mass Storage Class (MSC) with TinyUSB — understand BBB protocol, SCSI transparent command set, LUN design, FATFS integration, SD card backend, read10/write10 callbacks, and media-change notification.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/usb-dev/usb-dev-part08-mass-storage.html"}, "wordCount": 6396, "inLanguage": "en", "datePublished": "2026-03-31", "dateModified": "2026-12-23", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/usb-dev/usb-dev-part08-mass-storage-og.jpg", "width": 1200, "height": 630}}
     </script>
 </head>
 <body>
@@ -164,7 +164,7 @@
                 <h1 class="display-4 fw-bold mb-3">USB Part 8: Mass Storage Class (MSC)</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>March 31, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>28 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article">
@@ -678,7 +678,18 @@ uint16_t const * tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
 #define DISK_BLOCK_SIZE  512     /* Standard sector size */
 
 /* The actual RAM disk storage */
-static uint8_t msc_disk[DISK_BLOCK_NUM][DISK_BLOCK_SIZE];
+static uint8_t msc_disk[DISK_BLOCK_NUM * DISK_BLOCK_SIZE];
+
+/* A valid LBA and offset put start strictly inside the disk. */
+static bool ram_span(uint32_t lba, uint32_t offset, uint32_t size,
+                     size_t *start)
+{
+    if (lba >= DISK_BLOCK_NUM || offset >= DISK_BLOCK_SIZE) return false;
+    uint64_t position = (uint64_t)lba * DISK_BLOCK_SIZE + offset;
+    if (size > INT32_MAX || size > sizeof(msc_disk) - position) return false;
+    *start = (size_t)position;
+    return true;
+}
 
 /* Pre-formatted FAT12 boot sector for a tiny 8 KB volume.
  * In production, this would be the SD card's actual sectors. */
@@ -701,9 +712,9 @@ static void init_ram_disk(void) {
         0xF8,                           /* media type = fixed disk */
         0x01, 0x00,                     /* sectors per FAT = 1 */
     };
-    memcpy(msc_disk[0], boot_sector, sizeof(boot_sector));
-    msc_disk[0][510] = 0x55;
-    msc_disk[0][511] = 0xAA;
+    memcpy(msc_disk, boot_sector, sizeof(boot_sector));
+    msc_disk[510] = 0x55;
+    msc_disk[511] = 0xAA;
 
     disk_initialized = true;
 }
@@ -762,14 +773,13 @@ void tud_msc_capacity_cb(uint8_t lun, uint32_t *block_count,
 int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
                           void *buffer, uint32_t bufsize)
 {
-    (void) lun;
+    size_t start;
+    if (!ram_span(lba, offset, bufsize, &amp;start)) {
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00);
+        return -1;
+    }
 
-    /* Bounds check */
-    if ((lba + (bufsize / DISK_BLOCK_SIZE)) > DISK_BLOCK_NUM) return -1;
-
-    /* Copy from RAM disk into TinyUSB's buffer */
-    uint8_t *src = (uint8_t *) msc_disk[lba] + offset;
-    memcpy(buffer, src, bufsize);
+    memcpy(buffer, msc_disk + start, bufsize);
 
     return (int32_t) bufsize;
 }
@@ -782,12 +792,13 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
 int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
                            uint8_t *buffer, uint32_t bufsize)
 {
-    (void) lun;
+    size_t start;
+    if (!ram_span(lba, offset, bufsize, &amp;start)) {
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00);
+        return -1;
+    }
 
-    if ((lba + (bufsize / DISK_BLOCK_SIZE)) > DISK_BLOCK_NUM) return -1;
-
-    uint8_t *dst = (uint8_t *) msc_disk[lba] + offset;
-    memcpy(dst, buffer, bufsize);
+    memcpy(msc_disk + start, buffer, bufsize);
 
     return (int32_t) bufsize;
 }
@@ -848,7 +859,7 @@ int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16],
 
                     <div class="highlight-box highlight-crimson">
                         <i class="fas fa-exclamation-triangle me-2"></i>
-                        <strong>Critical:</strong> The <code>tud_msc_read10_cb</code> and <code>tud_msc_write10_cb</code> callbacks may be called multiple times per SCSI READ(10)/WRITE(10) command, with <code>bufsize</code> equal to <code>CFG_TUD_MSC_EP_BUFSIZE</code> each time, until the full <code>dCBWDataTransferLength</code> has been transferred. Your callbacks must correctly advance the storage pointer using the <code>lba</code> and <code>offset</code> parameters provided.
+                        <strong>Critical:</strong> <a href="https://github.com/hathach/tinyusb/blob/master/src/class/msc/msc_device.h">TinyUSB can split READ(10) and WRITE(10) into chunks</a>, including a short chunk. For each callback, validate the LBA, the offset within its block, and the entire requested byte span before accessing storage. The RAM example uses a flat array so valid spans can cross block boundaries without stepping past a C row subarray.
                     </div>
 
                 </div>
@@ -923,23 +934,38 @@ void tud_msc_capacity_cb(uint8_t lun, uint32_t *block_count,
     *block_size  = SD_BLOCK_SIZE;
 }
 
+/* This polling backend supports whole blocks only. */
+static bool sd_transfer_blocks(uint8_t lun, uint32_t lba, uint32_t offset,
+                               uint32_t size, uint32_t *count)
+{
+    if (!sd_present) {
+        tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00);
+        return false;
+    }
+    if (offset != 0 || size == 0 || size > INT32_MAX || size % SD_BLOCK_SIZE) {
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x24, 0x00);
+        return false;
+    }
+    *count = size / SD_BLOCK_SIZE;
+    if (lba >= sd_block_count || *count > sd_block_count - lba) {
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00);
+        return false;
+    }
+    return true;
+}
+
 int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
                           void *buffer, uint32_t bufsize)
 {
-    (void) lun;
-    if (!sd_present) return -1;
-
-    /* TinyUSB guarantees offset is 0 and bufsize is a multiple of
-     * SD_BLOCK_SIZE when the endpoint buffer is SD_BLOCK_SIZE-aligned.
-     * The number of blocks to read: */
-    uint32_t num_blocks = bufsize / SD_BLOCK_SIZE;
+    uint32_t num_blocks;
+    if (!sd_transfer_blocks(lun, lba, offset, bufsize, &amp;num_blocks)) return -1;
 
     if (HAL_SD_ReadBlocks(&hsd, (uint8_t *)buffer,
                           lba, num_blocks, SD_TIMEOUT_MS) != HAL_OK) {
         return -1;
     }
 
-    /* Wait for DMA transfer to complete if using DMA mode */
+    /* Poll the card state; this example does not start DMA. */
     uint32_t tickstart = HAL_GetTick();
     while (HAL_SD_GetCardState(&hsd) != HAL_SD_CARD_TRANSFER) {
         if ((HAL_GetTick() - tickstart) >= SD_TIMEOUT_MS) return -1;
@@ -951,10 +977,8 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
 int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
                            uint8_t *buffer, uint32_t bufsize)
 {
-    (void) lun;
-    if (!sd_present) return -1;
-
-    uint32_t num_blocks = bufsize / SD_BLOCK_SIZE;
+    uint32_t num_blocks;
+    if (!sd_transfer_blocks(lun, lba, offset, bufsize, &amp;num_blocks)) return -1;
 
     if (HAL_SD_WriteBlocks(&hsd, buffer, lba,
                            num_blocks, SD_TIMEOUT_MS) != HAL_OK) {
@@ -995,7 +1019,7 @@ int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16],
 
                     <div class="highlight-box">
                         <i class="fas fa-lightbulb me-2"></i>
-                        <strong>DMA Alignment:</strong> When using SDMMC with DMA on STM32, the destination buffer for <code>HAL_SD_ReadBlocks</code> must be 4-byte aligned and located in a DMA-accessible memory region. TinyUSB's internal buffer (passed to <code>tud_msc_read10_cb</code>) is typically allocated in SRAM1 and is already aligned. If you see corrupted data, check that the buffer address is word-aligned and not in DTCM RAM (which is not accessible by DMA2 on STM32F7).
+                        <strong>SD backend assumptions:</strong> The polling example rejects partial blocks rather than rounding down their length. Choose a transfer path that delivers whole sectors, or implement sector staging for partial reads and read-modify-write for partial writes. If you later switch to DMA, check the board's buffer placement, alignment, and data-cache requirements rather than assuming TinyUSB's buffer is DMA-safe.
                     </div>
 
                 </div>
@@ -1105,44 +1129,20 @@ void on_sd_card_removed(uint8_t lun) {
 
                     <h3>Double-Buffering SDMMC DMA</h3>
 
-                    <p>The primary bottleneck for USB MSC on STM32 is typically the SD card read/write latency. Typical SD cards using SDMMC 4-bit wide bus at 25 MHz achieve about 10–12 MB/s raw throughput, far exceeding what USB Full Speed can deliver. However, the round-trip latency for a single <code>HAL_SD_ReadBlocks</code> call (including the DMA setup, transfer, and polling for completion) can be 200–500 µs even for a single sector — long enough to stall the USB pipeline.</p>
+                    <p>Double buffering can overlap SD reads with USB transfer, but only when buffer ownership is explicit. Start with the polling backend above and use this checklist as a design outline, not drop-in firmware.</p>
 
-                    <p>To hide this latency, implement a double-buffer scheme where you start the next SD read while the previous one is being transmitted over USB:</p>
+                    <ol>
+                        <li><strong>EMPTY:</strong> Initialize slots 0 and 1 as empty. Start DMA only into a free slot after checking the requested block span, and record its LBA and expected byte count.</li>
+                        <li><strong>READING:</strong> A successful DMA start is not completion. Track the in-flight slot. Handle start failures, timeouts, DMA errors, and aborts without exposing incomplete data or reusing a slot the peripheral still owns.</li>
+                        <li><strong>READY:</strong> Publish the slot only after successful completion and any required cache maintenance. Synchronize ownership between the interrupt and application contexts. Before copying, check the requested LBA, offset, and length against the completed data.</li>
+                        <li><strong>Reuse:</strong> Release the slot only after its consumer finishes. Serve non-sequential requests from matching data or issue a new read. Never prefetch beyond the medium; invalidate cached data on writes or media changes.</li>
+                    </ol>
 
-                    <pre><code class="language-c">/* Double-buffer scheme for SD read with DMA */
-
-#define PING  0
-#define PONG  1
-
-/* Two 512-byte buffers in DMA-accessible SRAM */
-__attribute__((aligned(4))) static uint8_t dma_buf[2][512];
-static volatile int  ready_buf = -1;  /* which buffer has valid data */
-static volatile bool dma_busy  = false;
-
-/* DMA complete callback (called from ISR) */
-void HAL_SD_RxCpltCallback(SD_HandleTypeDef *hsd) {
-    dma_busy  = false;
-    ready_buf ^= 1;  /* swap ping/pong */
-}
-
-int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
-                          void *buffer, uint32_t bufsize)
-{
-    (void) lun; (void) offset;
-
-    /* Start next sector DMA read immediately */
-    int next_buf = ready_buf ^ 1;
-    if (!dma_busy) {
-        dma_busy = true;
-        HAL_SD_ReadBlocks_DMA(&hsd, dma_buf[next_buf], lba + 1, 1);
-    }
-
-    /* Copy already-ready data to TinyUSB buffer */
-    memcpy(buffer, dma_buf[ready_buf], bufsize);
-    return (int32_t) bufsize;
-}</code></pre>
+                    <p>Check the completion and error callbacks in the <a href="https://github.com/STMicroelectronics/stm32f4xx-hal-driver/blob/master/Src/stm32f4xx_hal_sd.c">HAL driver for your STM32 family</a> and the asynchronous I/O contract in your TinyUSB version. Validate the first read, non-sequential reads, final block, media removal, and failure recovery on the target before enabling DMA prefetch.</p>
 
                     <h3>Achievable Throughput</h3>
+
+                    <p>These are rough illustrative figures, not measurements of the examples in this article. Benchmark on the actual board, SD card, and host.</p>
 
                     <div class="table-responsive pen-white-b"><table class="article-table pen-table pen-cell-lift">
                         <thead>
@@ -1320,12 +1320,18 @@ bool tud_msc_is_writable_cb(uint8_t lun) {
 int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
                           void *buffer, uint32_t bufsize)
 {
-    (void) lun;
-    if (lba >= DISK_BLOCK_NUM) return -1;
+    if (lba >= DISK_BLOCK_NUM || offset >= DISK_BLOCK_SIZE) {
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00);
+        return -1;
+    }
+    uint64_t start = (uint64_t)lba * DISK_BLOCK_SIZE + offset;
+    if (bufsize > INT32_MAX || bufsize > FLASH_MSC_SIZE - start) {
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00);
+        return -1;
+    }
 
-    /* Direct memory copy from flash — no DMA needed for reads */
-    const uint8_t *src = (const uint8_t *)(FLASH_MSC_BASE
-                         + lba * DISK_BLOCK_SIZE + offset);
+    /* Form the pointer only after validating the entire span. */
+    const uint8_t *src = (const uint8_t *)((uintptr_t)FLASH_MSC_BASE + (uintptr_t)start);
     memcpy(buffer, src, bufsize);
     return (int32_t) bufsize;
 }
@@ -1524,7 +1530,7 @@ int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16],
                         <li><strong>TinyUSB MSC callbacks:</strong> Five callbacks — <code>inquiry_cb</code>, <code>test_unit_ready_cb</code>, <code>capacity_cb</code>, <code>read10_cb</code>, <code>write10_cb</code> — plus <code>scsi_cb</code> for the rest. The RAM disk implementation fits in under 100 lines of C.</li>
                         <li><strong>SD card backend:</strong> The bridge from TinyUSB callbacks to <code>HAL_SD_ReadBlocks</code>/<code>HAL_SD_WriteBlocks</code> is straightforward — LBA maps directly to SD block address, sector size is always 512 bytes.</li>
                         <li><strong>FATFS exclusivity:</strong> Never mount FATFS while USB MSC has the disk active. Implement the state machine — USB connects, unmount FATFS; USB disconnects, remount FATFS — to prevent filesystem corruption.</li>
-                        <li><strong>Performance:</strong> Set <code>CFG_TUD_MSC_EP_BUFSIZE</code> to 512 bytes minimum, use SDMMC DMA, and consider double-buffering for near-maximum Full Speed throughput of ~900 KB/s.</li>
+                        <li><strong>Performance:</strong> Match <code>CFG_TUD_MSC_EP_BUFSIZE</code> to the backend's transfer granularity. Benchmark the polling baseline, then consider DMA and double buffering after validating buffer ownership and error recovery on the target.</li>
                     </ul>
 
                     <div class="series-next">

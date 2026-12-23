@@ -14,7 +14,7 @@
     <meta property="og:description" content="Keep supported temporary values out of Terraform artifacts while understanding provider limits" />
     <meta property="og:type" content="article" />
     <meta property="article:published_time" content="2026-11-05" />
-    <meta property="article:modified_time" content="2026-11-05" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
     <meta property="og:url" content="https://www.wasilzafar.com/pages/series/terraform/ephemeral-write-only-values.html" />
@@ -306,7 +306,7 @@ flowchart TD
 <div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Semantics</th><th>What Terraform retains</th><th>Plan file</th><th>State file</th><th>Minimum version</th></tr></thead><tbody><tr><td>Plain argument</td><td>Everything</td><td>Value</td><td>Value</td><td>Any supported CLI</td></tr><tr><td><code>sensitive</code></td><td>The value, flagged for display redaction</td><td>Value on disk, redacted on screen</td><td>Value</td><td>0.14 for variables and outputs, 0.15 for provider schema marks</td></tr><tr><td>Ephemeral value</td><td>Nothing after the operation</td><td>Omitted</td><td>Omitted</td><td>Terraform 1.10</td></tr><tr><td>Ephemeral resource</td><td>Nothing, because it has no state record</td><td>Omitted</td><td>Omitted</td><td>Terraform 1.10 plus a provider-defined ephemeral type</td></tr><tr><td>Write-only argument</td><td>The resource record without the value, plus a version counter if defined</td><td><code>(write-only attribute)</code> on create, no diff on change</td><td><code>null</code> for the argument</td><td>Terraform 1.11 plus a provider schema that marks the argument write-only</td></tr></tbody></table></div>
 <p><strong>The minimum-version column is not a suggestion.</strong> A configuration using an ephemeral declaration is rejected by 1.9, and a write-only argument is rejected by 1.10 even when the provider offers it. Upgrade the CLI before you change the configuration, or the error arrives at the worst moment.</p>
 <h2 id="pass-ephemeral-variables-through-supported-contexts">Pass Ephemeral Variables Through Supported Contexts</h2>
-<p><strong>An ephemeral variable is a delivery route, not a vault.</strong> It tells Terraform to accept a value at runtime and keep it out of the artifacts, but the value still comes from somewhere: a CI secret, an OIDC exchange that writes a short-lived token into the environment, or an operator at a prompt. Prefer the exchange in automation; a prompt leaves the value in shell history and the process list. A variable file is still a file on disk, and an ephemeral declaration does not delete it.</p>
+<p><strong>An ephemeral variable is a delivery route, not a vault.</strong> It tells Terraform to accept a value at runtime and keep it out of the artifacts, but the value still comes from somewhere: a CI secret, an OIDC exchange that writes a short-lived token into the environment, or an operator at a prompt. Prefer short-lived credentials obtained through workload identity federation or OIDC in automated environments. For interactive use, Terraform's sensitive variable prompt avoids placing the secret directly in shell command history or process arguments. Avoid passing secrets through command-line arguments; environment variables and variable files also have exposure risks and require appropriate protection.</p>
 <p><strong>Declare the variable with both flags.</strong> <strong>sensitive</strong> keeps it out of logs and plan output; <strong>ephemeral</strong> keeps it out of plan and state.</p>
 <p><strong>The receiving context must support ephemerality.</strong> A value can travel through the places below, and each carries one condition: the destination must be ephemeral too.</p>
 <div class="table-responsive pen-white-c"><table class="article-table pen-table pen-cell-lift"><thead><tr><th>Context</th><th>Direction or role</th><th>Condition</th></tr></thead><tbody><tr><td>Ephemeral variable</td><td>Runtime source into configuration</td><td>Declared with <code>ephemeral = true</code>; the source itself is not protected</td></tr><tr><td>Child module input</td><td>Parent to child</td><td>Child variable must be ephemeral</td></tr><tr><td>Child module output</td><td>Child to parent</td><td>Output must be ephemeral; the parent's reference inherits it</td></tr><tr><td>Write-only argument</td><td>Configuration to provider</td><td>Provider schema marks the argument write-only</td></tr><tr><td>Ephemeral resource block</td><td>Provider to configuration</td><td>Provider publishes the ephemeral type</td></tr><tr><td>Provider block</td><td>Authentication for the run</td><td>Accepts an ephemeral value; it is used before resources exist</td></tr><tr><td>Locals block</td><td>Intermediate expression</td><td>Result inherits ephemerality and cannot launder it</td></tr><tr><td>Provisioner or connection</td><td>Configuration to provisioner</td><td>Supported for the duration of that step</td></tr><tr><td>Root output</td><td>Configuration to consumer</td><td>Rejected</td></tr><tr><td><code>count</code>, <code>for_each</code> or address</td><td>Planning decision</td><td>Rejected: the decision must survive into state</td></tr></tbody></table></div>
@@ -381,12 +381,7 @@ output "value" {
   ephemeral = true
 }
 
-# Reverse direction: the parent supplies the value, so the child input is ephemeral too.
-variable "secret" {
-  type      = string
-  sensitive = true
-  ephemeral = true
-}</code></pre></div><div class="lang-panel" data-panel="bash"><pre><code class="language-bash">terraform init
+</code></pre></div><div class="lang-panel" data-panel="bash"><pre><code class="language-bash">terraform init
 terraform plan
 
 # Expect data_json_wo = (write-only attribute) and a version of 1.
@@ -396,6 +391,26 @@ terraform plan
 # "Invalid use of ephemeral value".
 
 # Zero cloud cost. Revoke the Vault token when the session ends.</code></pre></div></div></div>
+<h3>Separate example: parent-to-child ephemeral input</h3>
+<p>When a parent passes an ephemeral value into a child module, the child variable must be declared as ephemeral and the module call must provide the required argument explicitly.</p>
+<pre><code class="language-hcl"># Parent module
+variable "incoming_secret" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+}
+
+module "secret_consumer" {
+  source = "./modules/secret-consumer"
+  secret = var.incoming_secret
+}
+
+# modules/secret-consumer/variables.tf
+variable "secret" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+}</code></pre>
 <p>Figure 3 shows the route and the places where it stops.</p>
 <div class="mermaid-container"><div class="mermaid-label">Pass Ephemeral Variables Through Supported Contexts</div><pre class="mermaid">
 %%{init: {'theme':'base','themeCSS':'.edgeLabel .label text, .edgeLabel text, .edgeLabel span { fill:#132440 !important; color:#132440 !important; }','themeVariables': {'primaryColor':'#16476A','primaryTextColor':'#ffffff','primaryBorderColor':'#132440','secondaryColor':'#3B9797','secondaryTextColor':'#ffffff','secondaryBorderColor':'#132440','tertiaryColor':'#c4873b','tertiaryTextColor':'#132440','tertiaryBorderColor':'#132440','lineColor':'#5a6e82','textColor':'#132440','titleColor':'#132440','mainBkg':'#16476A','nodeBorder':'#132440','clusterBkg':'#eef3f7','clusterBorder':'#132440','edgeLabelBackground':'#ffffff','actorBkg':'#16476A','actorTextColor':'#ffffff','actorBorder':'#132440','activationBkgColor':'#3B9797','activationBorderColor':'#132440','signalColor':'#5a6e82','signalTextColor':'#132440','noteBkgColor':'#c4873b','noteTextColor':'#132440','noteBorderColor':'#132440','labelBoxBkgColor':'#a8dede','labelBoxBorderColor':'#132440','labelTextColor':'#132440','loopTextColor':'#132440','altBackground':'#f8f9fa','fontFamily':'DM Sans, sans-serif'}}}%%

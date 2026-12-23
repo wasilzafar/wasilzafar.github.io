@@ -17,7 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://www.wasilzafar.com/images/og/series/gnu-make/gnu-make-07-automatic-dependency-generation-tw.jpg" />
     <meta property="article:published_time" content="2026-02-23" />
-    <meta property="article:modified_time" content="2026-11-01" />
+    <meta property="article:modified_time" content="2026-12-23" />
     <meta property="article:author" content="Wasil Zafar" />
     <meta property="article:section" content="Technology" />
 
@@ -44,7 +44,7 @@
 
     <script src="../../../js/cookie-consent.js" data-gtm-id="GTM-PBS8M2JR"></script>
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "GNU Make Mastery Part 7: Automatic Dependency Generation", "description": "Master automatic dependency generation in GNU Make using GCC flags -M, -MM, -MD, -MP and .d files to track header changes and rebuild only what's necessary.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/gnu-make/gnu-make-07-automatic-dependency-generation.html"}, "wordCount": 1551, "inLanguage": "en", "datePublished": "2026-02-23", "dateModified": "2026-11-01", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/gnu-make/gnu-make-07-automatic-dependency-generation-og.jpg", "width": 1200, "height": 630}}
+    {"@context": "https://schema.org", "@type": "TechArticle", "headline": "GNU Make Mastery Part 7: Automatic Dependency Generation", "description": "Master automatic dependency generation in GNU Make using GCC flags -M, -MM, -MD, -MP and .d files to track header changes and rebuild only what's necessary.", "author": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "publisher": {"@type": "Person", "name": "Wasil Zafar", "url": "https://www.wasilzafar.com"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.wasilzafar.com/pages/series/gnu-make/gnu-make-07-automatic-dependency-generation.html"}, "wordCount": 1551, "inLanguage": "en", "datePublished": "2026-02-23", "dateModified": "2026-12-23", "image": {"@type": "ImageObject", "url": "https://www.wasilzafar.com/images/og/series/gnu-make/gnu-make-07-automatic-dependency-generation-og.jpg", "width": 1200, "height": 630}}
     </script>
 </head>
 <body>
@@ -104,7 +104,7 @@
                 <h1 class="display-4 fw-bold mb-3">GNU Make Mastery Part 7: Automatic Dependency Generation</h1>
                 <div class="blog-meta">
                     <span><i class="fas fa-calendar me-2"></i>February 23, 2026</span>
-                    <span><i class="fas fa-edit me-2"></i>Updated November 1, 2026</span>
+                    <span><i class="fas fa-edit me-2"></i>Updated December 23, 2026</span>
                     <span><i class="fas fa-user me-2"></i>Wasil Zafar</span>
                     <span class="reading-time"><i class="fas fa-clock me-1"></i>20 min read</span>
                     <button onclick="window.print()" class="print-btn" title="Print this article"><i class="fas fa-print"></i> Print</button>
@@ -431,24 +431,31 @@ clean:
                 <div id="generated-headers" class="blog-content mt-5">
                     <h2><i class="fas fa-magic me-2 text-teal"></i>Generated Headers &amp; Out-of-Source Builds</h2>
 
-                    <p>Some projects generate headers (e.g., from <code>.proto</code> files or <code>configure</code> scripts). These headers must be listed as prerequisites of the rules that generate them <em>and</em> as order-only prerequisites of the compile rules that use them.</p>
+                    <p>Some projects generate headers (e.g., from <code>.proto</code> files or <code>configure</code> scripts). A generated header that affects compilation must be a <strong>normal prerequisite</strong> of the compile rule so that a newer header triggers recompilation. Use an <strong>order-only prerequisite</strong> for the output directory, whose timestamp changes should not force every object to rebuild.</p>
 
                         <figure class="article-figure">
-                            <img src="../../../images/series/gnu-make/generated-headers-order-only-prerequisites.webp" alt="Diagram showing generated header files as order-only prerequisites in an out-of-source build" loading="lazy"
-                                 data-actual-src="../../../images/series/gnu-make/generated-headers-order-only-prerequisites.webp" width="1024" height="1024">
-                            <figcaption>Generated headers use order-only prerequisites to ensure they exist before compilation begins</figcaption>
+                            <img src="../../../images/series/gnu-make/normal-vs-order-only-prerequisites.webp" alt="Diagram comparing normal prerequisites, which rebuild when newer, with order-only prerequisites, which only enforce existence and ordering" loading="lazy"
+                                 data-actual-src="../../../images/series/gnu-make/normal-vs-order-only-prerequisites.webp" width="1024" height="1024">
+                            <figcaption>Generated headers are normal prerequisites; output directories are order-only prerequisites</figcaption>
                         </figure>
 
                     <pre><code class="language-makefile">BUILDDIR := build
 
-# Rule to generate a header from a .proto file
-$(BUILDDIR)/protocol.pb.h: protocol.proto
-	protoc --c_out=$(BUILDDIR) $<              # $< = protocol.proto
+# Create the output directory without making its timestamp part of
+# compilation freshness checks.
+$(BUILDDIR):
+	mkdir -p $@
 
-# Compile rule: order-only prereq (|) ensures header is generated first
-# but does NOT trigger recompile when header's timestamp changes
-$(BUILDDIR)/handler.o: src/handler.c | $(BUILDDIR)/protocol.pb.h
+# Rule to generate a header from a .proto file
+$(BUILDDIR)/protocol.pb.h: protocol.proto | $(BUILDDIR)
+	protoc --c_out=$(BUILDDIR) $<
+
+# The generated header is a normal prerequisite: a newer header must
+# trigger recompilation of the object that includes it.
+$(BUILDDIR)/handler.o: src/handler.c $(BUILDDIR)/protocol.pb.h
 	$(CC) $(CFLAGS) -I$(BUILDDIR) -MMD -MP -c $< -o $@</code></pre>
+
+                    <p>Keep generated headers in the target's normal prerequisite list and reserve <code>|</code> for sequencing requirements such as creating output directories. This lets GNU Make distinguish “must exist first” from “must be newer to rebuild.”</p>
 
                     <p>For out-of-source builds where <code>.d</code> files contain absolute or different-prefix paths, use <code>-MF</code> explicitly to control where dependency files are written.</p>
                 </div>
